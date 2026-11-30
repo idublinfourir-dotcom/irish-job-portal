@@ -24,7 +24,7 @@ const full = (o: Partial<HomeData> = {}): HomeData => ({
   guides: { ok: true, data: [{ slug: "g-one", title: "Fake guide", checkedOn: "2026-11-01" }] },
   updates: { ok: true, data: [{ slug: "u-one", title: "Fake update", checkedOn: "2026-11-02" }] as never },
   occupations: { ok: true, data: [occ("2231", "Nurses", "critical-skills"), occ("5434", "Chefs", "ineligible")] },
-  tab: null, signedIn: false, ...o,
+  ...o,
 });
 
 

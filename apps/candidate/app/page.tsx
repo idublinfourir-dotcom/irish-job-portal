@@ -5,10 +5,12 @@ import { loadHome } from "./_home/load";
 import { meta } from "./_content/meta";
 import { staticPath } from "../lib/paths";
 
-// A sector tab (?sector=) is this same page: one canonical address.
 export const generateMetadata = (): Metadata => meta(HOME_TITLE, HOME_DESCRIPTION, staticPath("home")!);
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ sector?: string | string[] }> }) {
-  const { sector } = await searchParams;
-  return <HomeView data={await loadHome(sector)} />;
+// CP1: cached at the CDN for 5 minutes, the same for every reader (lib/cached.ts): no searchParams (the sector chips link to /jobs?sector=), and
+// what differs for a signed-in candidate is under the hint switch.
+export const revalidate = 300;
+
+export default async function Page() {
+  return <HomeView data={await loadHome()} />;
 }

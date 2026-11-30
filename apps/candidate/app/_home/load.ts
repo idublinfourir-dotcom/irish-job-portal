@@ -1,8 +1,9 @@
-// The reads of the home page (P6), all through lib/data.ts. Each section keeps its own result, so one refusal (429) or failure hides only that section.
-import { VISITOR_JOBS, type ContentPage, type JobCard, type ReadResult } from "@portal/db";
-import { readGuides, readJobs, readMinimums, readOccupations, readSectors, readSignedIn, readUpdates } from "../../lib/data";
+// The reads of the home page (P6). CP1: the page is cached (revalidate 300), so it reads as a visitor through lib/cached.ts: no headers, no session,
+// no read-limit count, and a failed read throws, so a regeneration that fails keeps the last good copy instead of caching a failed section.
+import { type ContentPage, type JobCard } from "@portal/db";
+import { cachedGuides, cachedLatestJobs, cachedMinimums, cachedOccupations, cachedSectors, cachedUpdates } from "../../lib/cached";
 
-import { safe, type Failed } from "./safe";
+import type { Failed } from "./safe";
 export type { Failed };
 export type Sec<T> = { ok: true; data: T } | Failed;
 export type Minimums = {
@@ -27,34 +28,22 @@ export type HomeData = {
   minimums: Sec<Minimums>; jobs: Sec<Jobs>; sectors: Sec<SectorCount[]>; guides: Sec<GuideLink[]>; updates: Sec<ContentPage[]>;
   /** The FEATURED codes found in the code list, in FEATURED order. */
   occupations: Sec<Occupation[]>;
-  /** The sector tab in use, or null for "All". */
-  tab: string | null;
-  /** A signed-in candidate does not see the "create a free account" block. */
-  signedIn: boolean;
 };
 
-const typed = <T>(r: ReadResult, pick: (d: never) => T = (d) => d as T): Sec<T> => (r.ok ? { ok: true, data: pick(r.data as never) } : r);
+const ok = <T>(data: T): Sec<T> => ({ ok: true, data });
 
-/** `sector` is the raw ?sector= value: anything but a short string is ignored, and a value the list refuses (400) falls back to all jobs. */
-export async function loadHome(sector?: unknown): Promise<HomeData> {
-  const wanted = typeof sector === "string" && sector.length > 0 && sector.length <= 40 ? sector : null;
-  const jobsRead = (s: string | null) => readJobs(s ? { sort: "newest", sector: s } : { sort: "newest" });
-  const [sectors, minimums, guides, updates, first, occupations, signedIn] = await Promise.all([
-    safe(readSectors(), "sectors"), safe(readMinimums(), "minimums"), safe(readGuides(), "guides"), safe(readUpdates(), "updates"), safe(jobsRead(wanted), "jobs"),
-    safe(readOccupations(), "occupations"), readSignedIn(),
-  ]);
-  const jobs = wanted && !first.ok && first.status === 400 ? await jobsRead(null) : first;
-  const sec = typed<SectorCount[]>(sectors, (d: { sectors: SectorCount[] }) => d.sectors);
-  const tab = wanted && jobs === first && sec.ok && sec.data.some((s) => s.sector === wanted) ? wanted : null;
+/** The six reads at once. A failure throws (the view's failed states stay for its tests and are no longer reached from the page). */
+export async function loadHome(): Promise<HomeData> {
+  const [sectors, minimums, guides, updates, jobs, occupations] = (await Promise.all([
+    cachedSectors(), cachedMinimums(), cachedGuides(), cachedUpdates(), cachedLatestJobs(), cachedOccupations(),
+  ])) as [{ sectors: SectorCount[] }, Minimums, { guides: GuideLink[] }, { updates: ContentPage[] }, Jobs, { occupations: Occupation[] }];
   return {
-    minimums: typed<Minimums>(minimums),
-    jobs: typed<Jobs>(jobs, (d: Jobs) => ({ ...d, jobs: d.jobs.slice(0, VISITOR_JOBS) })), // a signed-in candidate's page is longer; the home shows the first few
-    sectors: sec,
-    guides: typed<GuideLink[]>(guides, (d: { guides: GuideLink[] }) => d.guides.slice(0, 3)),
-    updates: typed<ContentPage[]>(updates, (d: { updates: ContentPage[] }) => d.updates.slice(0, 3)),
-    occupations: typed<Occupation[]>(occupations, (d: { occupations: Occupation[] }) => featured(d.occupations)),
-    tab,
-    signedIn,
+    minimums: ok(minimums),
+    jobs: ok(jobs), // the visitor's read: the newest 6, the sign-in flag and the count
+    sectors: ok(sectors.sectors),
+    guides: ok(guides.guides.slice(0, 3)),
+    updates: ok(updates.updates.slice(0, 3)),
+    occupations: ok(featured(occupations.occupations)),
   };
 }
 

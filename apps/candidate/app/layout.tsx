@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { DM_Sans, Outfit } from "next/font/google";
-import { CandidateShell, Motion, PreCover, SITE_NAME } from "@portal/ui";
+import { CandidateShell, Motion, PreCover, SITE_NAME, SiteAnalytics } from "@portal/ui";
 import { readSiteFrame, siteOrigin } from "../lib/data";
 import { HINT_SCRIPT } from "../lib/hint";
 import { jsonLd, organizationLd, siteRobots, websiteLd } from "../lib/seo";
@@ -34,6 +34,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           {children}
         </CandidateShell>
         <Motion />
+        {/* #309: page views, and Speed Insights for 1 page view in 5 (a start; set it from the first week's numbers). */}
+        <SiteAnalytics speedSampleRate={0.2} />
       </body>
     </html>
   );

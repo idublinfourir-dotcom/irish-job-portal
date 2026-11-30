@@ -1,6 +1,8 @@
 // Step 16 P6: the home page's server code on the test database as app_candidate: its reads (apps/candidate/app/_home/load.ts through lib/data.ts), the
 // page function and generateMetadata, with the real candidate login. Only Next's request context is stood in (next/headers, server-only); no network. Fake data only.
 // Budget (measured 23 November 2026, printed line): one home load for a visitor is BUDGET.statements statements warm and under BUDGET.medianMs ms.
+// CP1 (30 Nov 2026): the home page is cached (revalidate 300) and reads as a visitor through lib/cached.ts: no searchParams (the sector chips link to
+// /jobs?sector=), no session, no read count. Its byte-equal proof for every cookie is in step16-w3-pages.test.ts (the cached-page safety block).
 import pg from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,13 +15,13 @@ const { state } = vi.hoisted(() => ({ state: { headers: new Headers() } }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => state.headers }));
 
-const BUDGET = { statements: 17, medianMs: 30 }; // measured 23 Nov 2026: 17 statements (6 reads, the occupation cards added one: its rate count and its query), median 2.2 ms
+const BUDGET = { statements: 7, medianMs: 30 }; // measured 30 Nov 2026 (CP1, cached reads): 5 statements, no rate count or session (it was 17 per request on 23 Nov)
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 const secret = "trial-only-secret-trial-only-secret-32";
 const BASE = "http://localhost:3000";
 let db: TestDb, su: pg.Pool, AUTH: (r: Request) => Promise<Response>, H: typeof import("../../../apps/candidate/app/_home/load"), P: HomePage;
 // The page is a .tsx file and this package has no JSX setting, so its path is held in a variable (the type checker does not follow it) and typed by hand.
-type HomePage = { default: (p: { searchParams: Promise<{ sector?: string | string[] }> }) => Promise<import("react").ReactElement>; generateMetadata: () => { title: string; description: string; alternates?: { canonical?: unknown }; [k: string]: unknown } }; // never import "next" root types here: they make NODE_ENV required on every ProcessEnv
+type HomePage = { revalidate?: number; default: (p?: unknown) => Promise<import("react").ReactElement>; generateMetadata: () => { title: string; description: string; alternates?: { canonical?: unknown }; [k: string]: unknown } }; // never import "next" root types here: they make NODE_ENV required on every ProcessEnv
 let C: typeof import("../../../apps/candidate/app/_home/counties");
 
 beforeAll(async () => {
@@ -77,7 +79,7 @@ async function counted<T>(fn: () => Promise<T>): Promise<[T, number]> {
   pg.Client.prototype.query = function (this: pg.Client, ...a: unknown[]) { c++; return (q as (...x: unknown[]) => unknown).apply(this, a); } as typeof q;
   try { return [await fn(), c]; } finally { pg.Client.prototype.query = q; }
 }
-const page = async (sector?: string | string[]) => renderToStaticMarkup(await P.default({ searchParams: Promise.resolve({ sector }) }));
+const page = async () => renderToStaticMarkup(await P.default({ get searchParams(): never { throw new Error("searchParams read by the cached home page"); } }));
 const articles = (h: string) => (h.match(/data-job-card/g) ?? []).length; // job cards (not the guide and update cards)
 
 describe("home page reads", () => {
@@ -91,42 +93,33 @@ describe("home page reads", () => {
     expect(d.minimums.ok && d.minimums.data.rulesCheckedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(d.guides.ok && d.guides.data.map((g) => g.slug)).toEqual(["fake-guide"]); // the draft is not served
     expect(d.updates.ok && d.updates.data.map((u) => u.slug)).toEqual(["fake-update"]);
-    expect(d.tab).toBeNull();
   });
-  it("a sector tab shows only that sector", async () => {
-    const d = await as(undefined, () => H.loadHome("health"));
-    expect(d.tab).toBe("health");
-    expect(d.jobs.ok && d.jobs.data.jobs.every((j) => j.title.includes("health"))).toBe(true);
-    expect(d.jobs.ok && d.jobs.data.count?.n).toBe(4);
-  });
-  it("a signed-in candidate also gets at most 6 on the home page, and no sign-in flag", async () => {
+  it("CP1: a signed-in candidate gets the visitor's read (the page is one cached copy; the sign-in box is hidden by the hint switch)", async () => {
     const cookie = await login();
-    const d = await as(cookie, () => H.loadHome());
-    expect(d.jobs.ok && d.jobs.data.jobs.length).toBe(6);
-    expect(d.jobs.ok && d.jobs.data.signInForMore).toBe(false);
-    const forged = cookie.replace(/=[^;]+/g, "=forged"); // a forged session is a visitor
-    const f = await as(forged, () => H.loadHome());
-    expect(f.jobs.ok && f.jobs.data.signInForMore).toBe(true);
-    expect(f.jobs.ok && f.jobs.data.jobs.length).toBe(6);
+    expect(await as(cookie, () => H.loadHome())).toEqual(await as(undefined, () => H.loadHome()));
   });
 });
 
-describe("home page, hostile params", () => {
-  it.each([["Narnia"], ["x'; drop table job; --"], ["a".repeat(5000)], [["IT", "health"]], ["%00"], [""], ["IT\nhealth"]])("%j gives the page with all jobs", async (v) => {
-    const h = await as(undefined, () => page(v as string));
+describe("home page, no searchParams (CP1)", () => {
+  it("the page reads no searchParams (a read throws here) and is kept 300 s; its sector chips go to the job search", async () => {
+    expect(P.revalidate).toBe(300);
+    const h = await as(undefined, () => page());
     expect(h).toContain("<h1");
     expect(articles(h)).toBe(6);
-    expect(h).not.toMatch(/aria-selected="true"[^>]*href="\/\?sector=/); // the "All" tab is the active one
+    const chips = /<nav aria-label="Jobs by sector".*?<\/nav>/s.exec(h)![0];
+    expect(chips).toContain('href="/jobs?sector=IT"');
+    expect(chips).toContain('href="/jobs?sector=health"');
+    expect(chips).not.toContain("sector=care"); // drafts only: no live job, no chip
+    expect(h).not.toMatch(/href="\/\?sector=|role="tab"|aria-selected/);
   });
 });
 
 describe("home page output", () => {
   it("renders the page function: one H1, at most 6 job cards, a sign-in box, and no field a visitor must not see", async () => {
-    const h = await as(undefined, () => page("IT"));
+    const h = await as(undefined, () => page());
     expect(h.match(/<h1/g)).toHaveLength(1);
-    expect(articles(h)).toBe(5); // the five IT jobs
-    expect(h).toContain("Fake Cook IT");
-    expect(h).not.toContain("Fake Cook health");
+    expect(articles(h)).toBe(6); // the newest 6 of the 9 live jobs
+    expect(h).toContain("Fake Cook");
     expect(h).not.toContain("Fake Cook care");
     expect(h).not.toMatch(/weeklyHours|searchVector|closeReason|claimsRemoved|own_page_url|example\.test/);
     expect(h).toContain("/guides/fake-guide");
@@ -143,17 +136,17 @@ describe("home page output", () => {
     expect(m.alternates?.canonical).toBe(`${BASE}/`); // a sector tab (?sector=) is this same address
   });
   it("the county list of the search form is the job list's own", () => expect([...C.COUNTIES]).toEqual([...DB_COUNTIES]));
-  // F1 (30 Nov 2026): a render counts once in the read limit (lib/data.ts countOnce), so the limit is reached on the render after `max`, not after
-  // max / 6 (the old 14 relied on React cache being a pass-through in vitest, which counted each of the page's 6 reads).
-  it("shows a wait notice, not an error page, when the read limit is reached, and each render counts once", async () => {
+  // F1's proof ("a render counts once", lib/data.ts countOnce) moved to step16-w3-pages.test.ts on /companies/<slug>/jobs, a page that still counts: the
+  // cached home page reads as a visitor with no count, so a CDN miss costs no read-limit row and a flood from one address never sees a wait notice.
+  it("CP1: counts nothing in the read limit, so one address past the visitor limit still gets the page", async () => {
     const ip = freshIp(), { max } = VISITOR_READ_RATES[0]!;
-    for (let i = 0; i < max - 1; i++) await as(undefined, () => page(), ip);
-    const last = await as(undefined, () => page(), ip);
-    expect(last).not.toContain("Please try again in");
-    const h = await as(undefined, () => page(), ip);
-    expect(h).toContain("Please try again in");
-    expect(h).toContain("<h1");
-  }, 30_000); // 61 real renders: 1.75 s alone on 30 Nov, so the default 5 s would be close on a loaded runner
+    const before = await su.query<{ n: number }>("select count(*)::int n from candidate_rate_limit");
+    let h = "";
+    for (let i = 0; i <= max; i++) h = await as(undefined, () => page(), ip);
+    expect(h).not.toContain("Please try again in");
+    expect(articles(h)).toBe(6);
+    expect((await su.query<{ n: number }>("select count(*)::int n from candidate_rate_limit")).rows[0]!.n).toBe(before.rows[0]!.n);
+  }, 30_000); // 61 real renders
 });
 
 describe("home page performance", () => {
