@@ -1,5 +1,7 @@
 # Audit OPS-6: weekly update pull requests, grouped into one each so a week costs one check and one preview. Versions stay pinned exactly in package.json
 # (repeatable builds); Dependabot raises the pin. The workflows pin actions by commit, which github-actions updates too.
+# 30 Nov 2026: major versions are left out of the weekly npm group (PR #115 failed on TypeScript 7, ESLint 10 and @types/node 26 together); a major
+# upgrade is its own task (tracker FX1). Security updates are separate from these version updates and still arrive.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -7,7 +9,10 @@ updates:
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 2
     groups:
-      all-npm: { patterns: ["*"] }
+      all-npm: { patterns: ["*"], update-types: ["minor", "patch"] }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
