@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { DM_Sans, Outfit } from "next/font/google";
-import { Motion, PreCover, PortalShell, SITE_NAME, type PortalRole } from "@portal/ui";
+import { Motion, PRE_SCRIPT, PortalShell, SITE_NAME, type PortalRole } from "@portal/ui";
 import { readShell } from "../lib/data";
 import "./globals.css";
 
@@ -24,10 +25,13 @@ const isRole = (r: string): r is PortalRole => r in ROLE_LABEL;
  */
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const shell = await readShell();
+  const nonce = (await headers()).get("x-nonce") ?? undefined; // set by proxy.ts
   return (
     <html lang="en" suppressHydrationWarning className={`${outfit.variable} ${dmSans.variable}`}>
       <body>
-        <PreCover />
+        {/* PreCover with the request's nonce (SEC-15, 30 Nov 2026): Next stamps only its own scripts; this inline one is ours. */}
+        <script nonce={nonce}>{PRE_SCRIPT}</script>
+        <div className="mo-cover" hidden aria-hidden="true" />
         {shell && isRole(shell.role) ? (
           <PortalShell companyName={shell.companyName} role={ROLE_LABEL[shell.role]} roleKey={shell.role} status={shell.status ?? undefined} unread={shell.unread}>
             {children}

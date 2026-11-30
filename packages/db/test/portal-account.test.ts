@@ -12,7 +12,8 @@ import { exportFilename } from "../src/candidate";
 // Statements counted on every pg.Client.query call, measured on 18 November 2026: export 3 (the session read 2, the function), delete 4 (the session read 2,
 // the rate count, the function). Medians of 9 warm calls on a member with 500 notices and 200 audit rows: export 11.1 ms, delete 7.3 ms (each delete
 // erases a fresh member). Time budgets are about 3 and 5 times the measure; the page budgets are in perf/self-service.perf.ts. Raise these only on purpose.
-const BUDGET = { export: { statements: 3, medianMs: 35 }, delete: { statements: 4, medianMs: 40 } };
+// 30 Nov 2026: export 4, the per-login export limit (5 an hour) adds its rate count, as the delete's.
+const BUDGET = { export: { statements: 4, medianMs: 35 }, delete: { statements: 4, medianMs: 40 } };
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 const BASE = "http://localhost:3001";
 type Handler = (r: Request) => Promise<Response>;
@@ -162,7 +163,14 @@ describe("download my data", () => {
     const [r, statements] = await counted(() => call("GET", p));
     expect(r.json.notices).toHaveLength(500);
     expect(r.json.yourActions).toHaveLength(201);
-    const ms = await median(() => call("GET", p));
+    const times: number[] = []; // the limit row is cleared before each timed call (5 an hour), outside the clock
+    for (let i = 0; i < 9; i++) {
+      await su.query("delete from portal_rate_limit where key = $1", [`export:${p.id}`]);
+      const t = performance.now();
+      expect((await call("GET", p)).status).toBe(200);
+      times.push(performance.now() - t);
+    }
+    const ms = times.sort((a, b) => a - b)[4]!;
     console.log(`portal export: ${statements} statements, median ${ms.toFixed(1)} ms`);
     expect(statements).toBeLessThanOrEqual(BUDGET.export.statements);
     expect(ms).toBeLessThan(BUDGET.export.medianMs);
@@ -291,6 +299,18 @@ describe("security", () => {
     const other = await login();
     expect((await call("DELETE", p, { confirm: true, userId: other.id })).code).toBe("BAD_REQUEST");
     expect(await one("select count(*)::int n from portal_user where id in ($1, $2)", [p.id, other.id])).toEqual({ n: 2 });
+  });
+
+  it("the export is limited to 5 an hour per login: the 6th is 429 with no file and no audit row; another login is not affected", async () => {
+    const [p, other] = [await login(), await login()];
+    for (let i = 0; i < 5; i++) expect((await call("GET", p)).status).toBe(200);
+    const r = await call("GET", p);
+    expect([r.status, r.code, r.headers.get("content-disposition")]).toEqual([429, "TOO_MANY_REQUESTS", null]);
+    expect(r.text).not.toContain(p.email);
+    const audits = "select count(*)::int n from audit_event where actor_portal_user_id = $1 and action = 'portal_user.export'";
+    expect(await one(audits, [p.id])).toEqual({ n: 5 });
+    expect((await call("GET", other)).status).toBe(200);
+    expect(await one(audits, [other.id])).toEqual({ n: 1 });
   });
 
   it("the delete is rate limited per login", async () => {

@@ -2373,9 +2373,10 @@ paths:
         actions, reports made, contact messages, services requests (status and dates) and uploaded documents (names and sizes).
         Never another member's personal data, staff notes, other companies' data, tokens, password hashes or storage keys. Writes one
         audit row. Query parameters are ignored. Any active portal login. C4 (#270): the session must come from a sign-in in the last
-        10 minutes, else 403 `REAUTH_REQUIRED` (no file, no audit row).
+        10 minutes, else 403 `REAUTH_REQUIRED` (no file, no audit row). At most 5 exports per login an hour, then 429 (no file, no audit row).
       security: [{ portalSession: [] }]
       x-roles: [any active portal login]
+      x-rate-limit: 5 per login per hour
       responses:
         '200':
           description: The file.
@@ -2417,6 +2418,7 @@ paths:
                 documentsYouUploaded: []
         '401': { $ref: '#/components/responses/NoSession' }
         '403': { description: "`REFUSED`: blocked or deleted login. `REAUTH_REQUIRED` (C4, #270): the session is older than 10 minutes; sign in again.", content: { application/json: { schema: { $ref: '#/components/schemas/CodeError' }, example: { code: REAUTH_REQUIRED } } } }
+        '429': { $ref: '#/components/responses/TooMany' }
   /api/data-request:
     parameters:
       - { name: token, in: query, required: true, description: 'The token from the confirm email (43 characters, checked before any query). The only query key allowed.', schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
