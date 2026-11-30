@@ -5,7 +5,7 @@ import { A, CriticalSkillsBadge, Icon, Pill, SponsorBadge, cx } from "@portal/ui
 import { companyPath, jobPath } from "../../lib/paths";
 import { ReportJob, SaveButton } from "./client";
 import { ago, contractText, euroText, loginHref } from "./format";
-import { Logo } from "./parts";
+import { BySignIn, Logo } from "./parts";
 
 /** The fields of a card the list read gives (JobCard) and the small card of similar jobs shares (SmallJobCard's `jobId` is mapped to `id` by `fromSmall`). */
 export type CardJob = {
@@ -56,7 +56,8 @@ function Badges({ job, children }: { job: CardJob; children?: ReactNode }) {
 const VIEW = "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-pill bg-lilac-soft px-5 text-small font-semibold text-deep-green no-underline hover:bg-lilac";
 
 /** The wide card of the search list (frame C04): logo, title and place, badges, pay and date, then save, report and View job. */
-export function ResultCard({ job, now, signedIn, saved, path }: { job: CardJob; now: Date; signedIn: boolean; saved: boolean; path: string }) {
+/** `signedIn` undefined: a cached page (CP1), Save and Report for a candidate under the hint switch, the mark from SavedMarksFromApi. */
+export function ResultCard({ job, now, signedIn, saved, path }: { job: CardJob; now: Date; signedIn: boolean | undefined; saved: boolean; path: string }) {
   const pay = salaryText(job);
   const contract = contractText(job.contractMonths);
   const where = [job.county, contract && `Fixed term, ${contract}`].filter(Boolean).join(" · ");
@@ -88,8 +89,7 @@ export function ResultCard({ job, now, signedIn, saved, path }: { job: CardJob; 
           )}
         </div>
         <div className="flex items-center gap-2 xl:shrink-0">
-          {signedIn && <SaveButton jobId={job.id} title={job.title} saved={saved} />}
-          {signedIn && <ReportJob jobId={job.id} title={job.title} signedIn path={path} compact />}
+          <BySignIn signedIn={signedIn} yes={<><SaveButton jobId={job.id} title={job.title} saved={saved} /><ReportJob jobId={job.id} title={job.title} signedIn path={path} compact /></>} no={null} />
           <A href={jobPath(job)} className={VIEW}>View job</A>
         </div>
       </div>

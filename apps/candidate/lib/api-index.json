@@ -9,6 +9,7 @@
     "getJob": "GET /api/job",
     "getSimilarJobs": "GET /api/job/similar",
     "getClosedJob": "GET /api/job/closed",
+    "countJobView": "POST /api/job/view",
     "listCompanies": "GET /api/companies",
     "getCompanyPage": "GET /api/company",
     "getOccupationPage": "GET /api/occupation",

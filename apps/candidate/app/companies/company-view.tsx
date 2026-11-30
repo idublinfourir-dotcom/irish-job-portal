@@ -170,8 +170,7 @@ export function CompanyView({ company: c, now, signedIn, savedIds, path, prevHre
           <SectionTitle id="jobs-h">{total} live {total === "1" ? "job" : "jobs"} <Mark tone="peach">at this company</Mark></SectionTitle>
           <div className="mt-6 flex flex-col gap-3.5">
             {c.jobs.jobs.length === 0 && <p className="rounded-bento border border-dashed border-line bg-sand p-6 text-muted">This company has no live jobs right now. A job appears here when it passes our checks.</p>}
-            {/* the cached page passes false: ResultCard (jobs/card.tsx) takes no undefined yet, so its save and report are left out there (hand-over CC) */}
-            {c.jobs.jobs.map((j) => <ResultCard key={j.id} job={j} now={now} signedIn={signedIn === true} saved={savedIds.includes(j.id)} path={path} />)}
+            {c.jobs.jobs.map((j) => <ResultCard key={j.id} job={j} now={now} signedIn={signedIn} saved={savedIds.includes(j.id)} path={path} />)}
             {c.jobs.signInForMore && (
               <BySignIn
                 signedIn={signedIn}
