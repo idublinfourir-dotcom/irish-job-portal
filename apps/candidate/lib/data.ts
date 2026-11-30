@@ -65,7 +65,7 @@ export const readRegistrationBodies = read(registrationBodiesRead, uncounted); /
 /** B40: which sign-in providers are on. Google only when both of its settings are set (off in production until G10), so a page hides its buttons otherwise. Reads no database. */
 export const readSignInProviders = () => ({ google: googleSettings(process.env) !== undefined });
 
-/** B1 (S12): counts one view of a job today; false when it is not live. Call it after readJob answered ok, which already counted the visit against the read limit. */
+/** B1 (S12): counts one view of a job today; false when it is not live. CP1: the work of POST /api/job/view (the cached job page counts nothing itself), which checks the id and the rate first. */
 export const countView = (jobId: string) => countJobView(getPool(), jobId);
 
 // B4: the signed-in candidate's own reads, through the same route functions the API serves (account.ts, alerts.ts, cases.ts, files.ts), so the

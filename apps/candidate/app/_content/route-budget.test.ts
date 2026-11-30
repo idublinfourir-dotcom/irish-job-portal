@@ -12,7 +12,7 @@ const ROUTE_BUDGET = Math.min(BUDGET.jsGzipBytes, 262_000);
 const NEXT = path.join(import.meta.dirname, "../../.next");
 const built = existsSync(path.join(NEXT, "build-manifest.json"));
 export const ROUTES: [string, string][] = [
-  ["companies/[slug]", "companies/[slug]/page"], ["occupations/[slug]", "occupations/[slug]/page"], ["guides", "guides/page"], ["guides/[slug]", "guides/[slug]/page"], ["updates", "updates/page"],
+  ["companies/[slug]", "companies/[slug]/page"], ["companies/[slug]/jobs", "companies/[slug]/jobs/page"], ["occupations/[slug]", "occupations/[slug]/page"], ["guides", "guides/page"], ["guides/[slug]", "guides/[slug]/page"], ["updates", "updates/page"],
   ["eligibility-checker", "eligibility-checker/page"], ["help", "help/page"], ["help/[slug]", "help/[slug]/page"], ["privacy", "privacy/page"], ["terms", "terms/page"], ["cookies", "cookies/page"],
   ["employer-acceptable-use", "employer-acceptable-use/page"], ["data-retention", "data-retention/page"], ["report", "report/page"],
 ];

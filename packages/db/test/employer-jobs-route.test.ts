@@ -11,6 +11,10 @@ import { WRC_LAPSE } from "../src/wrc-import";
 import { BASE, counted, median, ROLE_NAMES, staffHarness, type Route } from "./staff-routes-harness";
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
+// CP1: next/server's after() is recorded and run in flush(); next/cache's revalidatePath is recorded. Off (no REVALIDATE_SECRET) but in the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 // Statements, requireStaff's 2 included: list and item 4 (roles, page); claim 7 (begin, roles, lock, claim, commit); approve 7 (begin, roles, lock,
 // one write, commit); reject 8 (the item and its audit row, then the job). Medians over 9 warm calls through the route, three runs on 17 Nov 2026:
@@ -477,5 +481,58 @@ describe("the written authority, for the staff who check agency jobs (gap 4)", (
     console.log(`authority staff read: list ${listMs.toFixed(1)} ms, open ${openMs.toFixed(1)} ms`);
     expect(listMs).toBeLessThan(AUTH_BUDGET.listMs);
     expect(openMs).toBeLessThan(AUTH_BUDGET.openMs);
+  });
+});
+
+describe("CP1: a queue decision that changes a public job clears the candidate site's cached job pages", () => {
+  const SECRET = "fake-revalidate-secret-fake-revalidate-secret";
+  let calls = 0, JOBS: [string, string | undefined][];
+  const flush = async () => { await Promise.all(state.after.splice(0).map((f) => f())); return state.cleared.splice(0); };
+  beforeAll(async () => {
+    JOBS = (await import("../src/revalidate")).JOB_PATHS.map((t) => [t.path, t.type]);
+    const { POST: REVALIDATE } = await import("../../../apps/candidate/app/api/revalidate/route");
+    Object.assign(process.env, { REVALIDATE_SECRET: SECRET, CANDIDATE_AUTH_URL: "http://localhost:3000" });
+    vi.stubGlobal("fetch", async (url: URL | string, init?: RequestInit) => { calls++; return REVALIDATE(new Request(url, init)); });
+  });
+  afterAll(() => { vi.unstubAllGlobals(); for (const k of ["REVALIDATE_SECRET", "CANDIDATE_AUTH_URL"]) delete process.env[k]; });
+
+  it("approve that sets the job live sends one call; a reject of a job in review, a refused approve and a licence lapse approve send none; a lapse reject sends one", async () => {
+    await flush(); calls = 0;
+    const held = await post(await company());
+    const item = await itemOf(held.id, "agency_client_check");
+    await ok(act("only_account_reviewer", "claim", { itemId: item }));
+    await no(act("ar2", "approve", { itemId: item }), 409, "not_claimer");
+    expect(await flush()).toEqual([]); // refused: nothing sent
+    expect(await ok(act("only_account_reviewer", "approve", { itemId: item }))).toEqual({ ok: true, jobId: held.id, jobStatus: "live" }); // the answer is unchanged
+    expect(await flush()).toEqual(JOBS);
+    const j = await post(await company(), { status: "in_review" });
+    const scam = await itemOf(j.id, "scam_flag");
+    await ok(act("only_trust_and_safety", "claim", { itemId: scam }));
+    await ok(act("only_trust_and_safety", "reject", { itemId: scam, reason: "asks_for_money" }));
+    expect(await flush()).toEqual([]); // a job in review was never public
+    const wrc = `EA88${Date.now() % 1e6}`;
+    const org = await F.org({ kind: "agency", wrc });
+    const mem = await F.member(org, await F.portal(), { role: "recruiter" });
+    const a = await post({ org, mem }, { client: null }), b = await post({ org, mem }, { client: null });
+    await db.pool("app_admin").query(WRC_LAPSE, [[wrc], "2026-11-19"]);
+    const [ia, ib] = [await itemOf(a.id, "licence_lapse_job"), await itemOf(b.id, "licence_lapse_job")];
+    await ok(act("only_account_reviewer", "claim", { itemId: ia }));
+    await ok(act("only_account_reviewer", "approve", { itemId: ia }));
+    expect(await flush()).toEqual([]); // the job stays live, as it was
+    await ok(act("only_account_reviewer", "claim", { itemId: ib }));
+    await ok(act("only_account_reviewer", "reject", { itemId: ib, reason: "licence_lapsed" }));
+    expect(await flush()).toEqual(JOBS);
+    expect(await jobRow(b.id)).toMatchObject({ status: "closed" });
+    expect(calls).toBe(2);
+  });
+  it("budget: approve and reject keep their statement counts with the call on", async () => {
+    await flush();
+    const held = await post(await company());
+    const item = await itemOf(held.id, "agency_client_check");
+    await ok(act("only_account_reviewer", "claim", { itemId: item }));
+    const [, n] = await counted(() => ok(act("only_account_reviewer", "approve", { itemId: item })));
+    expect(n).toBeLessThanOrEqual(BUDGET.approve);
+    const [cleared, inFlush] = await counted(flush);
+    expect([cleared, inFlush]).toEqual([JOBS, 0]);
   });
 });

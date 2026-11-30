@@ -5,6 +5,7 @@ name: Daily fetch
 # until the employers' own career sites replace it (W1c).
 # Secrets (set by the engineer): FETCHER_DATABASE_URL (app_fetcher's Supabase session pooler string), FETCHER_MODEL_KEY (OpenRouter),
 # ADMIN_DATABASE_URL (app_admin's string, given only to the admin steps after the fetch, one step at a time).
+# REVALIDATE_SECRET (the candidate site's, same value) and CANDIDATE_AUTH_URL (its address), given only to the page clearing step (CP1).
 on:
   schedule:
     - cron: "17 5 * * *" # daily, 05:17 UTC; GitHub may start it late
@@ -104,6 +105,14 @@ jobs:
         run: |
           export DATABASE_CA_CERT="$(cat packages/fetcher/data/supabase-ca.crt)"
           node packages/db/src/rules-run-cli.ts
+      # CP1: the steps above change jobs (new and closed fetched jobs, permit history labels, expiry, the rules run) outside the candidate deployment,
+      # so this asks the candidate site to clear its cached job, company, occupation and home pages once. Always green: the pages clear on their own within 300 s.
+      - name: Clear the cached job pages
+        if: ${{ !cancelled() }}
+        env:
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          CANDIDATE_AUTH_URL: ${{ secrets.CANDIDATE_AUTH_URL }}
+        run: node packages/db/src/revalidate-cli.ts
       # The staff reminders (step 15 Q3): one scheduled_check item per weekly, monthly, 6-monthly and quarterly check and per big-company name due
       # for review; a key already written is skipped, so a second run writes nothing. Same admin login, given to this step only; it runs every day.
       - name: Write scheduled reminders

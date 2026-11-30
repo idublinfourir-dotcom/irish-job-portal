@@ -7,6 +7,8 @@ import { checkOrigin } from "../../../../lib/account-review";
 import { checkLength, MAX_SMALL_BODY, parseMerge, refuse } from "../../../../lib/companies";
 import { readQuery } from "../../../../lib/admin-api";
 import { requireStaff } from "../../../../lib/staff";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,9 @@ export async function POST(request: Request) {
     checkLength(request.headers.get("content-length"), MAX_SMALL_BODY);
     const staff = await requireStaff(request.headers, true); // SEC-12, C4: a merge moves jobs and names for good
     const b = parseMerge(await request.text());
-    return Response.json({ ok: true, ...(await mergeCompanies(getPool(), staff, b.absorbedId, b.survivorId)) });
+    const r = await mergeCompanies(getPool(), staff, b.absorbedId, b.survivorId);
+    clearJobPages(after); // CP1: the jobs and the company pages moved
+    return Response.json({ ok: true, ...r });
   } catch (e) {
     return refuse(e, "companies/merge");
   }

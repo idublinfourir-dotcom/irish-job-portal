@@ -7,6 +7,11 @@ import { seedStaff } from "../src/staff-seed-cli";
 import { encodeIdCursor } from "../src/wire";
 import { createTestDb, urlFor, type TestDb } from "./db";
 import { fixtures } from "./fixtures";
+import { clearing } from "./clearing-harness";
+// CP1: next/server's after() and next/cache's revalidatePath are recorded (clearing-harness.ts); the call is on only inside the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 
@@ -375,5 +380,31 @@ describe("performance", () => {
     expect(med[1]).toBeLessThan(BUDGET.listMs);
     expect(med[2]).toBeLessThan(BUDGET.manualMs);
     expect(med[3]).toBeLessThan(BUDGET.listMs);
+  });
+});
+
+describe("CP1: a merge clears the candidate site's cached job pages", () => {
+  const c = clearing(state);
+  const merged = async (a: number) => (await one("select merged_into_id from organisation where id = $1", [a])).merged_into_id;
+  it("a merge sends one signed call with JOB_PATHS; refused merges send none", async () => {
+    await c.reset();
+    const a = await org(), s = await org();
+    is(await doMerge("content_editor", a, s), 403, "not_company_staff");
+    is(await doMerge(null, a, s), 401, "no_session");
+    is(await doMerge("account_reviewer", a, s, { origin: "https://evil.example" }), 403, "bad_origin");
+    is(await doMerge("account_reviewer", a, a), 400, "same_company");
+    expect(await c.flush()).toEqual([]);
+    okay(await doMerge("account_reviewer", a, s));
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(1);
+  });
+  it("a failing candidate site leaves the merge done", async () => {
+    const a = await org(), s = await org();
+    await c.failingSite(async () => okay(await doMerge("account_reviewer", a, s)));
+    expect(await merged(a)).toBe(String(s));
+  });
+  it("budget: a merge's statements are unchanged with the call on", async () => {
+    const [a, s, b, t] = [await org(), await org(), await org(), await org()];
+    await c.sameStatements(async () => okay(await doMerge("account_reviewer", a, s)), async () => okay(await doMerge("account_reviewer", b, t)));
   });
 });

@@ -5,7 +5,7 @@
 import { COMPANY_QUERIES, FIRST_PERMIT_YEAR, getPool, getRules, summarisePermits } from "@portal/db";
 import { publicPayCandidatesOf, publicPayTier } from "@portal/rules";
 import { isObject, no, ok, only, portalLogin, readPost, withinLimit, type Refusal } from "./company";
-import { checkUrl, COUNTIES } from "./jobs";
+import { checkUrl, cleared, COUNTIES } from "./jobs";
 
 export const PROFILE_RATE = { windowMs: 10 * 60_000, max: 20 }; // edits and closes together, per login
 export const MAX_DESCRIPTION = 2000;
@@ -60,8 +60,9 @@ async function call<T>(request: Request, check: (b: unknown) => T | null, sql: s
   }
 }
 
-export const profilePost = (r: Request) => call(r, checkProfile, "select private.company_edit($1, $2, $3, $4) r", (b) => [b.description, b.website, b.county]);
-export const closePost = (r: Request) => call(r, checkClose, "select private.company_close($1, $2) r", (b) => [b.confirmName]);
+// CP1: the company page shows the profile, and a closed company's jobs close: both clear the cached job pages once committed.
+export const profilePost = async (r: Request) => cleared(await call(r, checkProfile, "select private.company_edit($1, $2, $3, $4) r", (b) => [b.description, b.website, b.county]));
+export const closePost = async (r: Request) => cleared(await call(r, checkClose, "select private.company_close($1, $2) r", (b) => [b.confirmName]));
 
 // Any active member reads the company's own profile (the name, status and the facts from the records too, read only). Labels are the public page's
 // (company page, public-pages.ts); croStatus is the register's own word; permitCount is the DETE permits since permitsSince, null when no DETE name is linked.

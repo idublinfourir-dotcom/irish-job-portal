@@ -7,6 +7,8 @@ import { refusal } from "../../../../lib/refusal";
 import { readQuery } from "../../../../lib/admin-api";
 import { requireStaff } from "../../../../lib/staff";
 import { checkLength, parseBody, REPORT_ACTIONS } from "../../../../lib/trust-safety";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +35,14 @@ export async function POST(request: Request) {
     const b = parseBody(await request.text(), REPORT_ACTIONS);
     const db = getPool();
     const id = b.reportId as string;
-    if (b.action === "hide") await hideReportedJob(db, staff, id);
-    else if (b.action === "clear") await clearReport(db, staff, id);
+    // CP1 (#91: hidden "at once"): a hide, a clear that brought a job back, and an uphold (it closes the hidden job; an instant ban hides them all) clear the cached job pages
+    if (b.action === "hide") { await hideReportedJob(db, staff, id); clearJobPages(after); }
+    else if (b.action === "clear") { if (await clearReport(db, staff, id)) clearJobPages(after); }
     else {
       const input = { caseKind: b.caseKind as string, reasonCode: b.reasonCode as string, noticeSummary: b.noticeSummary as string | undefined };
-      return Response.json({ ok: true, ...(await upholdReport(db, staff, id, input)) });
+      const r = await upholdReport(db, staff, id, input);
+      clearJobPages(after);
+      return Response.json({ ok: true, ...r });
     }
     return Response.json({ ok: true });
   } catch (e) {

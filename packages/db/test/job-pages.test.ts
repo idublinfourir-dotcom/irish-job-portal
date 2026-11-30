@@ -2,6 +2,9 @@
 // them (`await Page({ searchParams })` gives the element, rendered to HTML here), through the real data layer (apps/candidate/lib/data.ts), the real
 // routes for every write and the real candidate login. Only Next's request context is stood in (next/headers gives the headers a test sets; server-only
 // is empty); no network. Fake data only.
+// CP1 (30 Nov 2026): the job page is cached (revalidate 300) and read as a visitor (lib/cached.ts): its HTML is the same for every reader and for no
+// request at all (the safety block below). What moved off the page is tested here on its routes: the candidate's own state (GET /api/candidate/job,
+// /profile, /did-you-apply, through the browser piece myJob with a fetch that calls the real handlers) and the view count (POST /api/job/view).
 // Budget (measured 23 and 24 November 2026, see the printed line): statements and median time of each page render, warm. PERF-7 (27 Nov 2026): round trips waited for one after another, a visitor job page 7 before, 1 after (budget 2: the count, then the reads); a visitor search 1 (budget 3: the count, the reads, the reads chained inside the wave). The visitor search runs one more gated read (the minimums for the Permit rules card: its session lookup, two rate counts and the rules): 6 became 9. PERF-3 (27 Nov 2026): one statement for both windows; one count a render, in Next and here (F1, 30 Nov 2026: kept per request headers, since React cache is a pass-through outside a server render).
 import pg from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,11 +12,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { answers, seedSignupTerms } from "./better-auth-helper";
 import { createTestDb, urlFor, type TestDb } from "./db";
 
-const { state } = vi.hoisted(() => ({ state: { headers: new Headers(), after: [] as (Promise<unknown> | (() => unknown))[] } }));
+const { state } = vi.hoisted(() => ({ state: { headers: new Headers(), noHeaders: false } }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ headers: async () => state.headers }));
-// PERF-7: the view count runs in after(), once the answer is sent; here it is kept and awaited when the render is done, as Next runs it then.
-vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: Promise<unknown> | (() => unknown)) => { state.after.push(fn); } })); // run in the flush, never before: Next runs it once the answer is sent
+// noHeaders makes headers() throw, as `dynamic = "error"` would: a cached page must render without the request
+vi.mock("next/headers", () => ({ headers: async () => { if (state.noHeaders) throw new Error("headers() read by a cached page"); return state.headers; } }));
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 const secret = "trial-only-secret-trial-only-secret-32";
@@ -23,13 +25,20 @@ type Element = Parameters<typeof renderToStaticMarkup>[0];
 type SearchPage = (p: { searchParams: Promise<Record<string, string | string[] | undefined>> }) => Promise<Element>;
 type JobPageFn = (p: { params: Promise<{ job: string }> }) => Promise<Element>;
 let db: TestDb, su: pg.Pool;
-let AUTH: Handler, SAVED: Handler, CLICK: Handler, ANSWER: Handler, TRACKER: Handler, PROFILE: Handler;
+let AUTH: Handler, SAVED: Handler, CLICK: Handler, ANSWER: Handler, TRACKER: Handler, PROFILE: Handler, VIEW: Handler;
+let GETS: Record<string, Handler>; // the candidate routes the job page asks in the browser
+type Mine = { signedIn: boolean; saved: boolean; stage: string | null; degree: string | null; prompt: { clickId: string } | null };
+let myJob: (jobId: string, degree: boolean, cookie: string, f: (url: string, init?: RequestInit) => Promise<Response>) => Promise<Mine | null>;
+let goneOf: (b: unknown) => { reason: string | null; title: string; similar: unknown[] } | null;
 type Meta = { title: string; description?: string; alternates?: { canonical?: string }; robots?: { index: boolean; follow: boolean } };
 let Search: SearchPage, SearchMeta: (p: { searchParams: Promise<Record<string, string | string[]>> }) => Promise<Meta>;
 let JobP: JobPageFn, JobMeta: (p: { params: Promise<{ job: string }> }) => Promise<Meta>;
 let paths: { jobPath: (j: { id: string; title: string; county: string | null }) => string };
 const ids: Record<string, string> = {};
-const BUDGET = { searchVisitor: 9, searchSignedIn: 10, jobVisitor: 9, jobSignedIn: 19, medianMs: 120, jobVisitorTrips: 2, searchVisitorTrips: 3 };
+const BUDGET = { searchVisitor: 9, searchSignedIn: 10, job: 4, medianMs: 120, jobTrips: 1, searchVisitorTrips: 3, view: 2 };
+// CP1 (30 Nov 2026): the job page is one render for every reader, with no session lookup and no read count (it was 9 statements a visitor, 19 signed in).
+// Measured 30 Nov 2026 (warm): 4 statements a live or closed job, 3 an unknown id, 1 round trip (both reads in one wave); budget 4 and 1, the measured values.
+// The view route: 2 statements (the rate count, the count), median 1.8 ms; budget 2 and the page time budget.
 // F1 (30 Nov 2026): one read count per signed-in render (lib/data.ts countOnce, kept per request headers, also here where React cache is a pass-through), so back down to the measured 10 and 19
 // (11 and 20 before SEC-6: the public reads of one render also share the one count here now, as they did in Next)
 
@@ -45,7 +54,13 @@ beforeAll(async () => {
   CLICK = (await route("../../../apps/candidate/app/api/candidate/apply-click/route")).POST!;
   ANSWER = (await route("../../../apps/candidate/app/api/candidate/did-you-apply/route")).POST!;
   TRACKER = (await route("../../../apps/candidate/app/api/candidate/tracker/route")).POST!;
-  PROFILE = (await route("../../../apps/candidate/app/api/candidate/profile/route")).PUT!;
+  const profile = await route("../../../apps/candidate/app/api/candidate/profile/route");
+  PROFILE = profile.PUT!;
+  VIEW = (await route("../../../apps/candidate/app/api/job/view/route")).POST!;
+  GETS = {
+    "/api/candidate/job": (await route("../../../apps/candidate/app/api/candidate/job/route")).GET!, "/api/candidate/profile": profile.GET!,
+    "/api/candidate/did-you-apply": (await route("../../../apps/candidate/app/api/candidate/did-you-apply/route")).GET!,
+  };
   // the paths sit in variables so this package (no JSX) does not type-check the pages themselves; the app does
   const pages: string[] = ["../../../apps/candidate/app/jobs/page", "../../../apps/candidate/app/jobs/[job]/page"];
   const sp = await import(pages[0]!);
@@ -55,6 +70,9 @@ beforeAll(async () => {
   JobP = jp.default as unknown as JobPageFn;
   JobMeta = jp.generateMetadata as never;
   paths = await import("../../../apps/candidate/lib/paths");
+  const client: string[] = ["../../../apps/candidate/app/jobs/client", "../../../apps/candidate/app/jobs/[job]/gone"];
+  myJob = (await import(client[0]!)).myJob;
+  goneOf = (await import(client[1]!)).goneOf;
 
   const org = (await su.query("insert into organisation(slug, display_name, kind, status) values ('pages-org', 'Pages Org', 'employer', 'verified') returning id")).rows[0];
   const src = (await su.query("insert into job_source(kind, board) values ('portal', 'pages-board') returning id")).rows[0].id;
@@ -110,9 +128,12 @@ const as = <T>(cookie: string | undefined, fn: () => Promise<T>, ip = freshIp())
 const write = (route: Handler, cookie: string, body: unknown, path = "/api/x") =>
   route(new Request(`${BASE}${path}`, { method: "POST", headers: { cookie, origin: BASE, "content-type": "application/json" }, body: JSON.stringify(body) }));
 const search = async (q: Record<string, string | string[]>, cookie?: string, ip?: string) => renderToStaticMarkup(await as(cookie, () => Search({ searchParams: Promise.resolve(q) }), ip));
-const jobPage = async (seg: string, cookie?: string, ip?: string) => {
-  try { return renderToStaticMarkup(await as(cookie, () => JobP({ params: Promise.resolve({ job: seg }) }), ip)); } finally { await Promise.all(state.after.splice(0).map((f) => (typeof f === "function" ? f() : f))); }
-};
+const jobPage = async (seg: string, cookie?: string, ip?: string) => renderToStaticMarkup(await as(cookie, () => JobP({ params: Promise.resolve({ job: seg }) }), ip));
+/** The browser's fetch for myJob: each URL goes to the real route handler, with the candidate's cookie, as the page's own origin. */
+const browser = (cookie: string) => async (url: string, init?: RequestInit) => GETS[url.split("?")[0]!]!(new Request(`${BASE}${url}`, { ...init, headers: { cookie, "x-vercel-forwarded-for": freshIp() } }));
+const mine = (key: string, cookie: string, degree = true) => myJob(ids[key]!, degree, `cand_in=1; ${cookie}`, browser(cookie));
+const view = (body: unknown, h: Record<string, string> = {}) =>
+  VIEW(new Request(`${BASE}/api/job/view`, { method: "POST", headers: { origin: BASE, "content-type": "application/json", "x-vercel-forwarded-for": "192.0.2.1", ...h }, body: typeof body === "string" ? body : JSON.stringify(body) }));
 const addressOf = (key: string, title: string, county: string | null) => paths.jobPath({ id: ids[key]!, title, county }).slice("/jobs/".length);
 const views = async (id: string) => Number((await su.query("select coalesce(sum(views), 0) v from job_daily_stat where job_id = $1", [id])).rows[0].v);
 const digestOf = async (p: Promise<unknown>) => { try { await p; return null; } catch (e) { return (e as { digest?: string }).digest ?? String(e); } };
@@ -137,7 +158,7 @@ async function rounds<T>(fn: () => Promise<T>): Promise<number> {
     r?.then(done, done);
     return r;
   } as typeof q;
-  try { await fn(); return n; } finally { pg.Client.prototype.query = q; state.after.splice(0); }
+  try { await fn(); return n; } finally { pg.Client.prototype.query = q; }
 }
 const median = async (fn: () => Promise<unknown>) => {
   const t: number[] = [];
@@ -227,16 +248,15 @@ describe("P7: /jobs", () => {
 });
 
 describe("P8: /jobs/[job]", () => {
-  it("shows a visitor the job with its apply link, degree box, permit notes, standing line, and counts one view", async () => {
+  it("shows a visitor the job with its apply link, degree box, permit notes and standing line, and counts nothing while it renders", async () => {
     const before = await views(ids.c0!);
     const h = await jobPage(addressOf("c0", "Page Cook c0", "Cork"));
     for (const t of ["Page Cook c0", "Critical Skills eligible", "Your degree", "Critical Skills permit needs a job offer of at least 2 years.", "Our check is guidance, not a permit decision", 'href="https://example.test/apply"', "Log in to report this job", "Log in first if you want us to track it."]) expect(h).toContain(t);
-    expect(h).not.toMatch(/Mark applied|Did you apply/);
-    expect(await views(ids.c0!)).toBe(before + 1);
+    expect(h).not.toContain("Did you apply");
+    expect(await views(ids.c0!)).toBe(before); // CP1: the view is POST /api/job/view from the browser
     const m = await as(undefined, () => JobMeta({ params: Promise.resolve({ job: addressOf("c0", "Page Cook c0", "Cork") }) }));
     expect(m.title).toContain("Page Cook c0 at Pages Org");
     expect(m.description!.length).toBeGreaterThanOrEqual(120);
-    expect(await views(ids.c0!)).toBe(before + 1); // metadata counts nothing
   });
   it("prints a General job without the degree box and an advert as text only", async () => {
     const h = await jobPage(addressOf("sponsor", "Sponsor Chef", "Galway"));
@@ -255,16 +275,14 @@ describe("P8: /jobs/[job]", () => {
     for (const seg of ["abc", "page-cook-draft", "9".repeat(40), "1; drop table job", "a".repeat(5000), ids.draft!, "99999999", "..%2F" + ids.c1])
       expect(await digestOf(jobPage(seg)), seg.slice(0, 40)).toBe(notFound);
   });
-  it("shows a closed or expired job to anyone with the link (closed-job read B27), and a 404 for a removed one", async () => {
+  it("shows a closed or expired job to anyone with the link (closed-job read B27), the same HTML for a candidate, and a 404 for a removed one", async () => {
     const seg = addressOf("closed", "Closed Role", "Cork");
-    for (const cookie of [undefined, (await login()).cookie]) {
-      const h = await jobPage(seg, cookie);
-      for (const t of ["This job has closed", "Closed Role", "Pages Org", "like this</span>"]) expect(h, String(cookie)).toContain(t);
-      expect(h.match(/<h1\b/g)).toHaveLength(1);
-      expect(h).not.toMatch(/close_reason|search_vector|hidden_reason|staff note/);
-    }
-    expect(await jobPage(seg)).toContain("Create a"); // the visitor's join band; a signed-in candidate has none
-    expect(await jobPage(seg, (await login()).cookie)).not.toContain("Create a");
+    const visitor = await jobPage(seg);
+    for (const t of ["This job has closed", "Closed Role", "Pages Org", "like this</span>"]) expect(visitor).toContain(t);
+    expect(visitor.match(/<h1\b/g)).toHaveLength(1);
+    expect(visitor).not.toMatch(/close_reason|search_vector|hidden_reason|staff note/);
+    expect(visitor).toMatch(/data-join="true" data-out-only=""/); // the visitor's join band, hidden by the hint switch for a candidate
+    expect(await jobPage(seg, (await login()).cookie)).toBe(visitor);
     expect((await as(undefined, () => JobMeta({ params: Promise.resolve({ job: seg }) }))).title).toBe("This job has closed");
     await su.query("update job set close_reason = 'expired' where id = $1", [ids.closed]);
     expect(await jobPage(seg)).toContain("This job has closed");
@@ -274,85 +292,164 @@ describe("P8: /jobs/[job]", () => {
     }
     await su.query("update job set close_reason = 'closed' where id = $1", [ids.closed]);
   });
-  it("gives a signed-in candidate Mark applied and Save, the Applied state after the route wrote it, and the profile's degree answer", async () => {
+  it("moved from the page (CP1): a candidate's saved mark, stage and profile degree come from their own routes, read by the browser piece", async () => {
     const { cookie } = await login();
     const seg = addressOf("c2", "Page Cook c2", "Cork");
-    let h = await jobPage(seg, cookie);
-    for (const t of ["Mark applied", "Save Page Cook c2", "Report this job", "When you come back we ask if you applied"]) expect(h).toContain(t);
-    expect(h).toContain('checked="" value="relevant"');
+    const page = await jobPage(seg, cookie);
+    expect(await mine("c2", cookie)).toEqual({ signedIn: true, saved: false, stage: null, degree: null, prompt: null }); // 404 JOB_NOT_FOUND: neither saved nor tracked; no profile yet
     expect((await write(SAVED, cookie, { jobId: ids.c2 })).status).toBe(200);
     expect((await write(TRACKER, cookie, { jobId: ids.c2 })).status).toBe(200);
-    h = await jobPage(seg, cookie);
-    expect(h).toContain("Saved: Page Cook c2");
-    expect(h).toContain("Applied");
-    expect(h).not.toContain(">Mark applied<");
-    // a profile without a relevant degree pre-selects that answer and the page says what that means for this 50,000 job
+    expect(await mine("c2", cookie)).toMatchObject({ signedIn: true, saved: true, stage: expect.any(String) });
     expect((await PROFILE(new Request(`${BASE}/api/candidate/profile`, { method: "PUT", headers: { cookie, origin: BASE, "content-type": "application/json" }, body: JSON.stringify({ hasRelevantDegree: false }) }))).status).toBe(200);
-    h = await jobPage(seg, cookie);
-    expect(h).toContain('checked="" value="none"');
-    expect(h).toContain("This job is below that minimum.");
+    expect((await mine("c2", cookie))?.degree).toBe("none");
+    expect((await mine("c2", cookie, false))?.degree).toBeNull(); // a General job asks no profile
+    expect(await jobPage(seg, cookie)).toBe(page); // the page itself never changes with the candidate's own state
+    expect(await mine("c2", "candidate.session_token=forged")).toEqual({ signedIn: false, saved: false, stage: null, degree: null, prompt: null }); // a hint with no session: 401
   });
-  it("asks Did you apply only the candidate who clicked, and stops once it is answered", async () => {
+  it("moved from the page (CP1): Did you apply is asked only of the candidate who clicked, and stops once it is answered", async () => {
     const [a, b] = [await login(), await login()];
-    const seg = addressOf("c3", "Page Cook c3", "Cork");
     expect((await write(CLICK, a.cookie, { jobId: ids.c3 })).status).toBe(200);
-    expect(await jobPage(seg, a.cookie)).toContain("Did you apply?");
-    expect(await jobPage(seg, b.cookie)).not.toContain("Did you apply?");
-    expect(await jobPage(seg)).not.toContain("Did you apply?");
+    expect((await mine("c3", a.cookie))?.prompt).toMatchObject({ clickId: expect.any(String) });
+    expect((await mine("c3", b.cookie))?.prompt).toBeNull();
+    expect((await mine("c4", a.cookie))?.prompt).toBeNull(); // another job's page
     const clickId = (await su.query("select id::text from apply_click where job_id = $1", [ids.c3])).rows[0].id;
     expect((await write(ANSWER, b.cookie, { clickId, answer: "yes" })).status).toBe(404); // another candidate's click
     expect((await write(ANSWER, a.cookie, { clickId, answer: "no" })).status).toBe(200);
-    expect(await jobPage(seg, a.cookie)).not.toContain("Did you apply?");
+    expect((await mine("c3", a.cookie))?.prompt).toBeNull();
+    expect(await jobPage(addressOf("c3", "Page Cook c3", "Cork"), a.cookie)).not.toContain("Did you apply?");
   });
-  it("shows the S20 state, with similar jobs, to the candidate who saved a job that is no longer shown, and a 404 to everyone else", async () => {
+  it("S20 (CP1): a hidden or under-review job is the 404 page for everyone; the saved-job route gives the candidate who saved it the S20 state", async () => {
     const [a, b] = [await login(), await login()];
     for (const key of ["s20", "report"]) expect((await write(SAVED, a.cookie, { jobId: ids[key] })).status).toBe(200);
-    const states: [string, string, string][] = [
-      ["s20", "under_review", "Under review"],
-      ["report", "hidden", "Hidden for now"],
-      ["s20", "closed", "This job has closed"],
-    ];
-    for (const [key, status, words] of states) {
+    const states: [string, string, string][] = [["s20", "under_review", "under_review"], ["report", "hidden", "hidden_after_report"], ["s20", "closed", "no_longer_available"]];
+    const own = (key: string, cookie: string) => GETS["/api/candidate/job"]!(new Request(`${BASE}/api/candidate/job?id=${ids[key]}`, { headers: { cookie, "x-vercel-forwarded-for": freshIp() } }));
+    for (const [key, status, reason] of states) {
       if (status === "hidden") {
         const rep = (await su.query("insert into report(target_kind, target_job_id, reason) values ('job', $1, 'other') returning id", [ids[key]])).rows[0].id;
         await su.query("update job set status = 'hidden', hidden_reason = 'report', hidden_report_id = $2, search_vector = null where id = $1", [ids[key], rep]);
       } else await su.query(status === "closed" ? "update job set status = 'closed', close_reason = 'closed', under_review_reason = null where id = $1" : "update job set status = 'under_review', under_review_reason = 'pay_check' where id = $1", [ids[key]]);
       const seg = "x-" + ids[key];
-      const h = await jobPage(seg, a.cookie);
-      expect(h, status).toContain(words);
-      expect(h).toContain("like this</span>");
-      expect(h).not.toMatch(/staff note|reporter|hidden_reason|under_review_reason/);
-      // a job its employer closed is shown to anyone; a hidden or under-review one only to the candidate who saved it
+      // a job its employer closed is shown to anyone; a hidden or under-review one is the 404 page, for the candidate who saved it too
       const stays = status === "closed" ? null : "NEXT_HTTP_ERROR_FALLBACK;404";
-      expect(await digestOf(jobPage(seg, b.cookie))).toBe(stays);
-      expect(await digestOf(jobPage(seg))).toBe(stays);
+      for (const cookie of [a.cookie, b.cookie, undefined]) expect(await digestOf(jobPage(seg, cookie)), `${status} ${String(cookie).slice(0, 10)}`).toBe(stays);
+      const r = await own(key, a.cookie);
+      const body = await r.json();
+      expect(goneOf(body), status).toMatchObject({ reason, similar: expect.any(Array) });
+      expect((goneOf(body)!.similar as unknown[]).length, status).toBeGreaterThan(0);
+      expect(JSON.stringify(body)).not.toMatch(/staff note|reporter|hidden_reason|under_review_reason|pay_check/);
+      expect((await own(key, b.cookie)).status).toBe(404); // not b's job
+      expect((await own(key, "")).status).toBe(401);
     }
-  });
-  it("PERF-7: counts a view after the render, and none for a closed job, a redirect or a page that is not a job", async () => {
-    const seg = addressOf("c7", "Page Cook c7", "Dublin");
-    const before = await views(ids.c7!);
-    await as(undefined, () => JobP({ params: Promise.resolve({ job: seg }) }));
-    expect(await views(ids.c7!)).toBe(before); // the render itself writes nothing
-    await Promise.all(state.after.splice(0).map((f) => (typeof f === "function" ? f() : f)));
-    expect(await views(ids.c7!)).toBe(before + 1);
-    const closed = await views(ids.closed!);
-    await jobPage(addressOf("closed", "Closed Role", "Cork"));
-    expect(await views(ids.closed!)).toBe(closed);
-    await digestOf(jobPage("an-old-title-" + ids.c7));
-    await digestOf(jobPage(ids.draft!));
-    expect(await views(ids.c7!)).toBe(before + 1);
-    expect(await views(ids.draft!)).toBe(0);
-  });
-  it("words the rate limit (429)", async () => {
-    const ip = freshIp();
-    let h = "";
-    const seg = addressOf("c4", "Page Cook c4", "Cork");
-    for (let i = 0; i < 62; i++) h = await jobPage(seg, undefined, ip); // one count a render (PERF-3, F1), so the 61st render is over the 60 a minute
-    expect(h).toContain("Too many requests");
   });
   it("shows no field a visitor must not see", async () => {
     const h = await jobPage(addressOf("c5", "Page Cook c5", "Dublin"));
     for (const t of ["search_vector", "hidden_reason", "close_reason", "weekly_hours", "claims_removed", "organisation_id", "Secret Draft Role", "@example.test"]) expect(h).not.toContain(t);
+  });
+});
+
+describe("CP1: the job page is the same for every reader and reads nothing of the request", () => {
+  it("security: a candidate with the job saved, tracked, a profile without a degree and a pending prompt, portal, staff, forged and no cookie, and no request at all, give byte-equal HTML with nothing of theirs", async () => {
+    const { cookie, email } = await login();
+    expect((await write(SAVED, cookie, { jobId: ids.c6 })).status).toBe(200);
+    expect((await write(TRACKER, cookie, { jobId: ids.c6 })).status).toBe(200);
+    expect((await write(CLICK, cookie, { jobId: ids.c6 })).status).toBe(200);
+    expect((await PROFILE(new Request(`${BASE}/api/candidate/profile`, { method: "PUT", headers: { cookie, origin: BASE, "content-type": "application/json" }, body: JSON.stringify({ hasRelevantDegree: false }) }))).status).toBe(200);
+    expect(await mine("c6", cookie)).toMatchObject({ saved: true, degree: "none", prompt: expect.any(Object) }); // the state exists, on its routes
+    for (const seg of [addressOf("c6", "Page Cook c6", "Dublin"), addressOf("sponsor", "Sponsor Chef", "Galway"), addressOf("closed", "Closed Role", "Cork")]) {
+      const visitor = await jobPage(seg);
+      for (const c of [cookie, "portal.session_token=abc", "staff.session_token=abc", "candidate.session_token=forged", `cand_in=1; ${cookie}`, "cand_in=1; x=<script>"]) expect(await jobPage(seg, c), `${seg} ${c.slice(0, 30)}`).toBe(visitor);
+      state.noHeaders = true;
+      try { expect(await jobPage(seg), `${seg} without a request`).toBe(visitor); } finally { state.noHeaders = false; }
+      expect(visitor, seg).not.toContain(email);
+      expect(visitor, seg).not.toMatch(/Saved:|aria-pressed="true"|>Applied<|Did you apply|checked="" value="none"|checked="" value="last_12_months"|data-account-menu[^-]|session_token/);
+      expect(visitor, seg).toContain("data-out-only");
+    }
+    state.noHeaders = true; // the metadata too reads nothing of the request (a request-time read would make the page per request again)
+    try {
+      for (const seg of [addressOf("c6", "Page Cook c6", "Dublin"), addressOf("closed", "Closed Role", "Cork"), "x-99999999"])
+        expect((await JobMeta({ params: Promise.resolve({ job: seg }) })).title, seg).toMatch(/Page Cook c6|This job has closed|Job not found/);
+    } finally { state.noHeaders = false; }
+    const live = await jobPage(addressOf("c6", "Page Cook c6", "Dublin"));
+    expect(live).toContain('checked="" value="relevant"'); // the default answer, never the profile's
+    expect(live).toMatch(/data-in-only=""[^>]*><div class="flex gap-3">/); // Mark applied and Save only under the hint switch
+  });
+  it("the page module says how long it is kept, renders nothing at build, and is not forced per request", async () => {
+    const pages: string[] = ["../../../apps/candidate/app/jobs/[job]/page"];
+    const m = (await import(pages[0]!)) as { revalidate?: number; dynamic?: string; generateStaticParams?: () => Promise<unknown[]> };
+    expect(m.revalidate).toBe(300);
+    expect(m.dynamic).toBeUndefined();
+    expect(await m.generateStaticParams!()).toEqual([]);
+  });
+  it("a failed read throws (a regeneration keeps the last good copy), never a cached 404 or error notice", async () => {
+    const q = pg.Pool.prototype.query;
+    pg.Pool.prototype.query = (async () => { throw new Error("fake pool failure"); }) as unknown as typeof q;
+    try {
+      for (const seg of [addressOf("c6", "Page Cook c6", "Dublin"), addressOf("closed", "Closed Role", "Cork")]) expect(await digestOf(jobPage(seg)), seg).toContain("fake pool failure");
+    } finally { pg.Pool.prototype.query = q; }
+  });
+  it("performance: the regeneration's statements, none a session lookup or a read-limit count", async () => {
+    const sql: string[] = [];
+    const q = pg.Client.prototype.query;
+    const seg = addressOf("c6", "Page Cook c6", "Dublin");
+    await jobPage(seg); // warm: the rules are kept 5 minutes
+    pg.Client.prototype.query = function (this: pg.Client, ...a: unknown[]) { sql.push(String((a[0] as { text?: string })?.text ?? a[0])); return (q as (...x: unknown[]) => unknown).apply(this, a); } as typeof q;
+    const out: Record<string, number> = {};
+    try {
+      for (const [name, s] of [["live", seg], ["closed", addressOf("closed", "Closed Role", "Cork")], ["unknown", "x-99999999"]] as const) {
+        sql.length = 0;
+        await digestOf(jobPage(s));
+        out[name] = sql.length;
+        expect(sql.length, `${name}: ${sql.join(" | ").slice(0, 300)}`).toBeLessThanOrEqual(BUDGET.job);
+        expect(sql.join(" "), name).not.toMatch(/rate_limit|_session/);
+      }
+    } finally { pg.Client.prototype.query = q; }
+    process.stderr.write(`job page regeneration statements: ${JSON.stringify(out)}\n`);
+  });
+});
+
+describe("CP1: POST /api/job/view", () => {
+  const live = () => ids.c7!;
+  it("counts one view of a live job, and nothing for a closed, hidden, draft or unknown one, with the same answer", async () => {
+    const before = await views(live());
+    const r = await view({ jobId: live() }, { "x-vercel-forwarded-for": freshIp() });
+    expect([r.status, await r.json()]).toEqual([200, { ok: true }]);
+    expect(await views(live())).toBe(before + 1);
+    for (const id of [ids.closed!, ids.report!, ids.draft!, "99999999"]) {
+      const was = await views(id);
+      const x = await view({ jobId: id }, { "x-vercel-forwarded-for": freshIp() });
+      expect([x.status, await x.json()], id).toEqual([200, { ok: true }]); // cannot tell a counted job from one that is not live
+      expect(await views(id), id).toBe(was);
+    }
+    expect(await views(ids.draft!)).toBe(0);
+  });
+  it("security: refuses another origin, no origin, a large body and hostile ids with no statement run, and over 60 a minute from one address", async () => {
+    const none = async (r: Promise<Response>, status: number, code: string, label: string) => {
+      const [res, n] = await counted(() => r);
+      expect([res.status, (await res.json()).code, n], label).toEqual([status, code, 0]);
+    };
+    await none(view({ jobId: live() }, { origin: "https://evil.test" }), 403, "BAD_ORIGIN", "evil origin");
+    await none(VIEW(new Request(`${BASE}/api/job/view`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId: live() }) })), 403, "BAD_ORIGIN", "no origin");
+    await none(view(JSON.stringify({ jobId: live(), pad: "x".repeat(500) })), 413, "BODY_TOO_LARGE", "large body");
+    const hostile: unknown[] = [{ jobId: "9".repeat(150) }, { jobId: "1; drop table job;--" }, { jobId: "1' or '1'='1" }, { jobId: "١٢٣" }, { jobId: "１２" }, { jobId: "12\u0000" }, { jobId: 12 },
+      { jobId: ["12"] }, { jobId: "-1" }, { jobId: "99999999999999999999" }, { jobId: live(), extra: 1 }, {}, null, "12"];
+    for (const b of hostile) await none(view(b), 400, "BAD_REQUEST", JSON.stringify(b).slice(0, 40));
+    await none(view("{not json"), 400, "BAD_REQUEST", "not json");
+    expect(await su.query("select 1 from job limit 1").then((r) => r.rowCount)).toBe(1); // still there
+    const ip = freshIp(), before = await views(live());
+    const codes: number[] = [];
+    for (let i = 0; i < 61; i++) codes.push((await view({ jobId: live() }, { "x-vercel-forwarded-for": ip })).status);
+    expect(codes.filter((c) => c === 200)).toHaveLength(60);
+    expect(codes.at(-1)).toBe(429);
+    expect(await views(live())).toBe(before + 60); // the refused one counted nothing
+    expect((await view({ jobId: live() }, { "x-vercel-forwarded-for": freshIp() })).status).toBe(200); // another address is not held up
+  });
+  it("performance: 2 statements a view (the rate count, the count), and a candidate's session is never read", async () => {
+    const [r, n] = await counted(() => view({ jobId: live() }, { "x-vercel-forwarded-for": freshIp(), cookie: "candidate.session_token=forged" }));
+    expect(r.status).toBe(200);
+    expect(n).toBeLessThanOrEqual(BUDGET.view);
+    const ms = await median(() => view({ jobId: live() }, { "x-vercel-forwarded-for": freshIp() }));
+    expect(ms).toBeLessThan(BUDGET.medianMs);
+    process.stderr.write(`view route: ${n} statements, median ${ms.toFixed(1)} ms\n`);
   });
 });
 
@@ -408,7 +505,7 @@ describe("SEO1: canonical, noindex and markup of the search and the job page", (
     }
     expect(ofType(await jobPage(addressOf("ld-no-text", "Meath Textless Role", "Meath")), "JobPosting")).toEqual([]); // the description is required
   });
-  it("a job that has closed loses its markup and is noindex, a 404 is noindex, and the read limit is not", async () => {
+  it("a job that has closed loses its markup and is noindex, a 404 is noindex, and many reads from one address are not", async () => {
     await launched(async () => {
       const seg = addressOf("closed", "Closed Role", "Cork");
       expect((await jobMeta(seg)).robots).toEqual({ index: false, follow: false });
@@ -416,9 +513,10 @@ describe("SEO1: canonical, noindex and markup of the search and the job page", (
       for (const s of ["abc", "99999999", `x-${ids.draft}`]) expect((await jobMeta(s)).robots, s).toEqual({ index: false, follow: false });
       await su.query("update job set status = 'closed', close_reason = 'closed' where id = $1", [ids["ld-employer"]]);
       expect(await jobPage(segOf("ld-employer"))).not.toContain("JobPosting");
+      // CP1: no read limit on the cached page any more, so a crawler is never told to slow down by it (the "Job" title of a refused read is gone)
       const ip = freshIp();
       for (let i = 0; i < 62; i++) await jobMeta(segOf("ld-fetched"), ip);
-      expect(await jobMeta(segOf("ld-fetched"), ip)).toEqual({ title: "Job" }); // a crawler told to slow down does not drop the job
+      expect((await jobMeta(segOf("ld-fetched"), ip)).robots).toEqual({ index: true, follow: true });
     });
   });
 });
@@ -432,8 +530,7 @@ describe("performance: statements and time of each page render, warm", () => {
     const cases: [string, number, () => Promise<unknown>][] = [
       ["searchVisitor", BUDGET.searchVisitor, () => search({ county: "Cork" })],
       ["searchSignedIn", BUDGET.searchSignedIn, () => search({ county: "Cork" }, cookie)],
-      ["jobVisitor", BUDGET.jobVisitor, () => jobPage(seg)],
-      ["jobSignedIn", BUDGET.jobSignedIn, () => jobPage(seg, cookie)],
+      ["job", BUDGET.job, () => jobPage(seg, cookie)], // CP1: one render for every reader (the candidate's cookie is not read)
     ];
     for (const [name, budget, fn] of cases) {
       const [, stmts] = await counted(fn);
@@ -442,9 +539,9 @@ describe("performance: statements and time of each page render, warm", () => {
       expect(stmts, `${name} statements`).toBeLessThanOrEqual(budget);
       expect(ms, `${name} median ms`).toBeLessThan(BUDGET.medianMs);
     }
-    // PERF-7: a visitor's job page waits for at most 2 database round trips (the read-limit count, then the reads), whatever the number of reads
-    const trips = { jobVisitor: await rounds(() => as(undefined, () => JobP({ params: Promise.resolve({ job: seg }) }))), searchVisitor: await rounds(() => as(undefined, () => Search({ searchParams: Promise.resolve({ county: "Cork" }) }))) };
-    expect(trips.jobVisitor, "jobVisitor round trips").toBeLessThanOrEqual(BUDGET.jobVisitorTrips);
+    // PERF-7: the job page waits for at most 2 database round trips (CP1: its two reads in one wave, then the closed-job read only on a miss)
+    const trips = { job: await rounds(() => as(undefined, () => JobP({ params: Promise.resolve({ job: seg }) }))), searchVisitor: await rounds(() => as(undefined, () => Search({ searchParams: Promise.resolve({ county: "Cork" }) }))) };
+    expect(trips.job, "job round trips").toBeLessThanOrEqual(BUDGET.jobTrips);
     expect(trips.searchVisitor, "searchVisitor round trips").toBeLessThanOrEqual(BUDGET.searchVisitorTrips);
     process.stderr.write(`round trips: ${JSON.stringify(trips)}\n`);
     process.stderr.write("page renders (statements, median ms): " + Object.entries(out).map(([k, [s, m]]) => `${k} ${s} ${m.toFixed(1)}`).join(", ") + "\n");

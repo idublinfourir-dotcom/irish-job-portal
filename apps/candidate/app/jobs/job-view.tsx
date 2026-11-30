@@ -1,5 +1,6 @@
 // The job page body (N03 dark head for a Critical Skills job, C07 light head otherwise, C08 pay and degree states, NM3 on a phone), as a pure view of the job read.
-// [job]/page.tsx reads; this file only shows. Left column: head, pay, permit notes, registration, the advert, similar jobs. Right column: apply, degree box, the
+// [job]/page.tsx reads; this file only shows, the same HTML for every reader (CP1: the page is cached). What is the reader's own (saved, stage, degree,
+// the "Did you apply?" prompt) comes from MyJob in the browser; what depends on sign-in alone is sent in both variants under the hint switch. Left column: head, pay, permit notes, registration, the advert, similar jobs. Right column: apply, degree box, the
 // employer's permit snapshot, permit services, the report line. Below 1024 px the two columns become one stack in the order of frame NM3 (the apply card is the sticky bar).
 import type { ReactNode } from "react";
 import type { JobPage } from "@portal/db";
@@ -11,15 +12,14 @@ import { HSE_ENTRY, publicPayTier, type PublicPayCandidates } from "@portal/rule
 import { criticalSkillsResult, generalResult, type DegreeChoice, type DegreeResult, type Pay } from "./degree";
 import { JobActions, ReportJob, SaveButton } from "./client";
 import { ago, capFirst, contractText, euro, permitFeeLabel } from "./format";
-import { Hl, Join, Logo, PhotoBlock, wrap } from "./parts";
+import { BySignIn, ForCandidate, Hl, Join, Logo, PhotoBlock, wrap } from "./parts";
 
 /** Launch B: applying on the site is behind the flag (D72, D78). Off: a job whose route is `on_site` shows no apply button. */
 export const LAUNCH_B_APPLY = false;
 
-export type JobViewProps = {
-  job: JobPage; now: Date; path: string; signedIn: boolean; saved: boolean; stage: string | null; degree: DegreeChoice;
-  prompt: { clickId: string; title: string; employerName: string; county: string | null } | null; similar: CardJob[];
-};
+export type JobViewProps = { job: JobPage; now: Date; path: string; similar: CardJob[] };
+/** The degree answer of the server HTML (no profile is read on a cached page); DegreeBox takes the candidate's from MyJob. */
+const DEFAULT_DEGREE: DegreeChoice = "relevant";
 
 export const safeApplyUrl = (j: Pick<JobPage, "applicationRoute" | "ownPageUrl">) =>
   j.applicationRoute === "own_page" && j.ownPageUrl && /^https?:\/\/[^\s]+$/i.test(j.ownPageUrl) ? j.ownPageUrl : null;
@@ -138,7 +138,7 @@ function Snapshot({ job }: { job: JobPage }) {
 }
 
 /** Frame N03's dark head (a Critical Skills job) or C07's light head (a sponsor-confirmed or General job). */
-function Head({ job, now, result, signedIn, saved }: { job: JobPage; now: Date; result: DegreeResult | null; signedIn: boolean; saved: boolean }) {
+function Head({ job, now, result }: { job: JobPage; now: Date; result: DegreeResult | null }) {
   const dark = job.permitType === "critical_skills";
   const posted = ago(job.postedAt, now);
   const checked = ago(job.lastCheckedAt, now);
@@ -179,7 +179,7 @@ function Head({ job, now, result, signedIn, saved }: { job: JobPage; now: Date; 
       ))}
     </ul>
   );
-  const save = signedIn && <span className="lg:hidden"><SaveButton jobId={job.id} title={job.title} saved={saved} /></span>;
+  const save = <ForCandidate><span className="lg:hidden"><SaveButton jobId={job.id} title={job.title} saved={false} /></span></ForCandidate>;
   if (dark)
     return (
       <section data-head="dark" className="flex flex-col gap-6 rounded-bento bg-ink p-6 text-white sm:gap-7 sm:p-9">
@@ -220,10 +220,10 @@ function Head({ job, now, result, signedIn, saved }: { job: JobPage; now: Date; 
 /** The breadcrumb of the page, also its markup. */
 export const jobCrumbs = (job: { title: string; sector: string | null }) => [{ label: "Find a job", href: "/jobs" }, ...(job.sector ? [{ label: capFirst(job.sector), href: `/jobs?sector=${encodeURIComponent(job.sector)}` }] : []), { label: job.title }];
 
-export function JobView({ job, now, path, signedIn, saved, stage, degree, prompt, similar }: JobViewProps) {
+export function JobView({ job, now, path, similar }: JobViewProps) {
   const m = job.minimums;
   const cs = job.permitType === "critical_skills";
-  const result = resultOf(job, degree);
+  const result = resultOf(job, DEFAULT_DEGREE);
   const years = contractText(m.minContractMonths);
   const stated = job.salaryLow !== null || job.salaryHigh !== null;
   const applyUrl = safeApplyUrl(job);
@@ -241,7 +241,7 @@ export function JobView({ job, now, path, signedIn, saved, stage, degree, prompt
         <div className="mt-4 flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start lg:gap-5">
           <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
             <div className="order-1 flex flex-col gap-4 lg:order-none lg:gap-5">
-              <Head job={job} now={now} result={result} signedIn={signedIn} saved={saved} />
+              <Head job={job} now={now} result={result} />
               {dark && (!stated || job.salaryRangeCrosses || job.healthInsuranceEur !== null) && <Card><PayCard job={job} result={result} /></Card>}
               {job.quotaFull && (
                 <section data-quota-notice aria-labelledby="quota" className="flex items-start gap-3 rounded-bento bg-peach p-5 sm:px-7">
@@ -289,10 +289,10 @@ export function JobView({ job, now, path, signedIn, saved, stage, degree, prompt
           <div className="contents lg:flex lg:flex-col lg:gap-5">
             {dark && <PhotoBlock className="hidden h-56 lg:block" />}
             <JobActions
-              jobId={job.id} title={job.title} applyUrl={applyUrl} signedIn={signedIn} saved={saved} stage={stage} prompt={prompt} path={path}
+              jobId={job.id} title={job.title} applyUrl={applyUrl} path={path}
               unavailable={onSiteOff ? "Applying for this job is not open yet." : "The employer has not given a page to apply on."}
             />
-            {cs && <div className="order-4 lg:order-none"><DegreeBox minimums={m} pay={payOf(job)} initial={degree} /></div>}
+            {cs && <div className="order-4 lg:order-none"><DegreeBox minimums={m} pay={payOf(job)} initial={DEFAULT_DEGREE} /></div>}
             <div className="order-6 lg:order-none"><Snapshot job={job} /></div>
             <A href={staticPath("permit-services")!} className="order-7 flex items-start justify-between gap-4 rounded-bento bg-ink p-6 text-white no-underline lg:order-none">
               <span>
@@ -302,11 +302,11 @@ export function JobView({ job, now, path, signedIn, saved, stage, degree, prompt
               <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-pill bg-deep-green"><Icon name="up-right" size={18} /></span>
             </A>
             <p className="order-8 flex items-center gap-3 rounded-bento bg-peach p-5 text-[15px] font-semibold lg:order-none"><Icon name="warning" size={20} className="shrink-0" />No genuine employer asks you to pay for a job offer. Report it.</p>
-            <div className="order-9 lg:order-none"><ReportJob jobId={job.id} title={job.title} signedIn={signedIn} path={path} /></div>
+            <div className="order-9 lg:order-none"><BySignIn signedIn={undefined} yes={<ReportJob jobId={job.id} title={job.title} signedIn path={path} />} no={<ReportJob jobId={job.id} title={job.title} signedIn={false} path={path} />} /></div>
           </div>
         </div>
       </div>
-      {!signedIn && <Join />}
+      <Join />
     </>
   );
 }

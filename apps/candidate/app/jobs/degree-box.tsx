@@ -1,11 +1,15 @@
 "use client";
 // "Your degree" (frames N03 and NM3, states in C08): three answers, and the minimum that applies. Pure from the minimums the job read carries, so a click needs no request.
-import { useState } from "react";
+// CP1: the answer starts at `initial` (the cached HTML), then the candidate's profile answer from MyJob once it is read; a click wins over both.
+import { useContext, useState } from "react";
+import { MyJob } from "./client";
 import { criticalSkillsResult, degreeChoices, type DegreeChoice, type Minimums, type Pay } from "./degree";
 import { ResultText } from "./result";
 
 export function DegreeBox({ minimums, pay, initial }: { minimums: Minimums; pay: Pay; initial: DegreeChoice }) {
-  const [choice, setChoice] = useState<DegreeChoice>(initial);
+  const me = useContext(MyJob);
+  const [picked, setChoice] = useState<DegreeChoice | null>(null);
+  const choice = picked ?? me?.degree ?? initial;
   return (
     <section aria-labelledby="degree-heading" data-degree-box className="flex flex-col gap-3 rounded-bento bg-sand p-6 xl:p-8">
       <h2 id="degree-heading" className="text-[22px] sm:text-[24px]">Your degree</h2>

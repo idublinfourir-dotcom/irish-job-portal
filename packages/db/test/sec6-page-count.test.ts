@@ -86,13 +86,18 @@ describe("SEC-6: one read count per signed-in page render", () => {
     jobSeg = jobPath({ id: job, title: "Fake F1 Nurse", county: "Cork" }).slice("/jobs/".length);
   });
 
-  it("one render adds exactly 1, however many reads it makes: the layout (5 own reads), the home page (7), the signed-in job page (public and own reads)", async () => {
-    for (const [name, page] of [["layout", () => Layout({ children: "BODY" })], ["home", () => Home({ searchParams: Promise.resolve({}) })], ["job", () => JobP({ params: Promise.resolve({ job: jobSeg }) })]] as const) {
+  // CP1 (30 Nov 2026): the job page is cached (revalidate 300) and reads nothing of the candidate, so a render adds 0; its own parts come from the
+  // candidate APIs in the browser, which count once per call.
+  it("one render adds exactly 1, however many reads it makes: the layout (5 own reads), the account home (7); the cached job page adds 0", async () => {
+    for (const [name, page] of [["layout", () => Layout({ children: "BODY" })], ["home", () => Home({ searchParams: Promise.resolve({}) })]] as const) {
       const before = await reads(A.id);
       const out = await render(A.cookie, page);
       expect(out, name).not.toContain("Too many requests");
       expect(await reads(A.id), name).toBe(before + 1);
     }
+    const b = await reads(A.id);
+    await render(A.cookie, () => JobP({ params: Promise.resolve({ job: jobSeg }) }));
+    expect(await reads(A.id), "job").toBe(b);
     expect(await reads(B.id)).toBe(0); // another login's row is never touched
   });
 
@@ -126,11 +131,11 @@ describe("SEC-6: one read count per signed-in page render", () => {
     const saved = await render(C.cookie, () => Saved({ searchParams: Promise.resolve({}) }));
     expect(saved).toContain("We could not load your saved jobs");
     expect(saved).not.toContain("Fake F1 Nurse");
-    expect(await render(C.cookie, () => JobP({ params: Promise.resolve({ job: jobSeg }) }))).toContain("Too many requests");
+    expect(await render(C.cookie, () => JobP({ params: Promise.resolve({ job: jobSeg }) }))).not.toContain("Too many requests"); // CP1: cached, no limit
     const api = await apiGet(C.cookie);
     expect(api.status).toBe(429);
     expect(await api.json()).toEqual({ code: "TOO_MANY_REQUESTS" });
-    expect(await reads(C.id)).toBe(304); // one per render (3) and one for the API call
+    expect(await reads(C.id)).toBe(303); // one per counted render (layout, saved) and one for the API call; the cached job page counts none
     expect((await apiGet(A.cookie)).status).toBe(200); // another login is not affected
   });
 });

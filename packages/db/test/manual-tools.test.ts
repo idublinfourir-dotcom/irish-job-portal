@@ -11,6 +11,11 @@ import { fixtures } from "./fixtures";
 import { loadSpec, replyProblems } from "./openapi";
 import { assertPageBudget, measurePages } from "./perf/pages";
 import { BASE, counted, median, ROLE_NAMES, staffHarness, type Route } from "./staff-routes-harness";
+import { clearing } from "./clearing-harness";
+// CP1: next/server's after() and next/cache's revalidatePath are recorded (clearing-harness.ts); the call is on only inside the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 
@@ -206,5 +211,67 @@ describe("performance", () => {
       console.log(`manual company search: ${pages[0]!.pages} pages`);
       assertPageBudget("manual company search", pages, BUDGET.searchPages);
     } finally { await client.query("rollback"); client.release(); }
+  });
+});
+
+describe("CP1: a staff post that goes live, its close and a sponsor confirmation clear the candidate site's cached job pages", () => {
+  const c = clearing(state);
+  const job = async (id: string) => one("select status, badge from job where id = $1", [id]);
+  const close = (who: string | null, jobId: string, o: object = {}) => h.call(manual, J, who, { action: "close", jobId }, o);
+  async function upload(who: string, jobId: string) {
+    const f = new FormData(); f.append("file", new Blob([PDF as Uint8Array<ArrayBuffer>]), "letter.pdf");
+    const res = await sponsor.POST!(new Request(`${BASE}${S}?jobId=${jobId}`, { method: "POST", headers: { cookie: h.signedIn(who), origin: BASE }, body: f }));
+    expect(res.status).toBe(200);
+    return (await res.json()).requestId as string;
+  }
+  it("a live post and a close send one signed call each with JOB_PATHS; a draft post and refused calls send none", async () => {
+    await c.reset();
+    const o = await F.org({ name: "Fake Clearing Ltd" });
+    const { jobId } = await create("ar2", o);
+    expect(await c.flush()).toEqual(c.JOBS);
+    const draft = (await create("ar2", o, { salaryLow: 20000, salaryHigh: null }));
+    expect(draft.status).toBe("draft");
+    await h.no(h.call(manual, J, "norole", { action: "create", ...post(o) }), 403, "not_account_reviewer");
+    await h.no(close(AR, jobId), 403, "not_poster");
+    await h.no(close("norole", jobId), 403, "not_account_reviewer");
+    expect((await close(null, jobId)).status).toBe(401);
+    expect((await close("ar2", jobId, { origin: "https://evil.example" })).status).toBe(403);
+    expect(await c.flush()).toEqual([]);
+    await h.ok(close("ar2", jobId));
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(2);
+  });
+  it("a sponsor confirmation sends one call once confirmed; the upload and a refused confirm send none", async () => {
+    await F.text("sponsorship_statement");
+    const { jobId } = await create("ar_ad", await F.org({ name: "Fake Clearing Sponsor Ltd" }));
+    const requestId = await upload("ar_ad", jobId);
+    await c.reset();
+    await h.no(h.call(sponsor, S, "ar_ad", { action: "confirm", requestId }), 409, "same_person");
+    expect((await h.call(sponsor, S, null, { action: "confirm", requestId })).status).toBe(401);
+    expect(await c.flush()).toEqual([]);
+    await h.ok(h.call(sponsor, S, "administrator", { action: "confirm", requestId }));
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(1);
+  });
+  it("a failing candidate site leaves the post live, the close closed and the badge on", async () => {
+    await F.text("sponsorship_statement");
+    const o = await F.org({ name: "Fake Clearing Fail Ltd" });
+    const { jobId } = await c.failingSite(() => create("ar_ad", o));
+    expect(await job(jobId)).toMatchObject({ status: "live" });
+    const requestId = await upload("ar_ad", jobId);
+    await c.failingSite(() => h.ok(h.call(sponsor, S, "administrator", { action: "confirm", requestId })));
+    expect(await job(jobId)).toMatchObject({ badge: "sponsor_confirmed" });
+    await c.failingSite(() => h.ok(close("ar_ad", jobId)));
+    expect(await job(jobId)).toMatchObject({ status: "closed" });
+  });
+  it("budget: a post's, a close's and a confirm's statements are unchanged with the call on", async () => {
+    await F.text("sponsorship_statement");
+    const o = await F.org({ name: "Fake Clearing Budget Ltd" });
+    expect(await c.sameStatements(() => create("ar_ad", o), () => create("ar_ad", o))).toBeLessThanOrEqual(BUDGET.create);
+    const [a, b] = [(await create("ar_ad", o)).jobId, (await create("ar_ad", o)).jobId];
+    await c.flush();
+    const [ra, rb] = [await upload("ar_ad", a), await upload("ar_ad", b)];
+    await c.sameStatements(() => h.ok(h.call(sponsor, S, "administrator", { action: "confirm", requestId: ra })), () => h.ok(h.call(sponsor, S, "administrator", { action: "confirm", requestId: rb })));
+    await c.sameStatements(() => h.ok(close("ar_ad", a)), () => h.ok(close("ar_ad", b)));
   });
 });

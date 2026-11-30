@@ -18,14 +18,14 @@ it("keeps read-only permissions and the one-at-a-time group", () => {
   expect(yml).toMatch(/group: weekly-registers\n\s+cancel-in-progress: false/);
 });
 it("uses only the known secrets, each in its own step", () => {
-  expect([...new Set([...yml.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual(["ADMIN_DATABASE_URL", "BACKUP_DATABASE_URL", "FETCHER_DATABASE_URL", "FILES_S3_KEY_ID", "FILES_S3_SECRET"]);
+  expect([...new Set([...yml.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual(["ADMIN_DATABASE_URL", "BACKUP_DATABASE_URL", "FETCHER_DATABASE_URL", "FILES_S3_KEY_ID", "FILES_S3_SECRET", "REVALIDATE_SECRET", "CANDIDATE_AUTH_URL"].sort());
   expect(cro).toMatch(/FETCHER_DATABASE_URL: \$\{\{ secrets\.FETCHER_DATABASE_URL \}\}/);
   expect(cro).not.toMatch(/ADMIN_DATABASE_URL/);
   expect(wrc).toMatch(/WRC_ADMIN_DATABASE_URL: \$\{\{ secrets\.ADMIN_DATABASE_URL \}\}/);
   expect(wrc).not.toMatch(/FETCHER_DATABASE_URL/);
   expect(watch).toMatch(/DETE_WATCH_ADMIN_DATABASE_URL: \$\{\{ secrets\.ADMIN_DATABASE_URL \}\}/);
   expect(watch).not.toMatch(/FETCHER_DATABASE_URL/);
-  expect(yml.match(/secrets\./g)).toHaveLength(6);
+  expect(yml.match(/secrets\./g)).toHaveLength(8);
   // OPS-3 (30 Nov 2026): the backup login and the files key reach the sweep step only.
   for (const s of ["BACKUP_DATABASE_URL", "FILES_S3_KEY_ID", "FILES_S3_SECRET"]) {
     expect(sweep).toMatch(new RegExp(`secrets\\.${s}\\b`));
@@ -56,4 +56,13 @@ it("the orphan sweep (OPS-3) runs last, even when an earlier step failed, and it
   expect(sweep).toMatch(/FILES_S3_BUCKET: irish-job-portal-files\n/);
   expect(yml.indexOf("Sweep orphan files")).toBeGreaterThan(yml.indexOf("Watch DETE notices and lists"));
   expect(existsSync(new URL("../src/retention-cli.ts", import.meta.url))).toBe(true);
+});
+it("clears the cached job pages after the WRC import, with the two revalidate values in that step only (CP1)", () => {
+  const s = step("Clear the cached job pages");
+  expect(s).toMatch(/if: \$\{\{ !cancelled\(\) \}\}/);
+  expect(s).toMatch(/REVALIDATE_SECRET: \$\{\{ secrets\.REVALIDATE_SECRET \}\}/);
+  expect(s).toMatch(/CANDIDATE_AUTH_URL: \$\{\{ secrets\.CANDIDATE_AUTH_URL \}\}/);
+  expect(s).toMatch(/run: node packages\/db\/src\/revalidate-cli\.ts/);
+  expect(yml.indexOf("name: Clear the cached job pages")).toBeGreaterThan(yml.indexOf("name: Import WRC agency list"));
+  expect(existsSync(new URL("../src/revalidate-cli.ts", import.meta.url))).toBe(true);
 });

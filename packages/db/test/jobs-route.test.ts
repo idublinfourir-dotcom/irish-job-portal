@@ -22,6 +22,12 @@ import { fixtures } from "./fixtures";
 // Post, signed, renew and edit are each one more since B66 (25 November 2026): the rules are read fresh, never from the cache, because the answer is saved.
 const BUDGET = { post: 10, signed: 13, list: 4, renew: 9, edit: 11, postMs: 40, listMs: 25, renewMs: 40 };
 
+// CP1: next/server's after() is recorded (functions only: the email sends hand it a promise already running) and run in flush(), as Next runs it once the
+// answer is sent; next/cache's revalidatePath is recorded. Off (no REVALIDATE_SECRET) for every test but the CP1 block, so the rest run as before.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
+
 vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
 const secret = "trial-only-secret-trial-only-secret-32";
 const BASE = "http://localhost:3001";
@@ -892,5 +898,92 @@ describe("the replies match docs/openapi/portal.yaml (decision #248)", () => {
     // a number id or a +00:00 time would fail the schema
     expect(replyProblems(spec, "GET", "/api/portal/jobs", 200, { jobs: [{ ...l.json!.jobs[0], id: 5 }] })).not.toEqual([]);
     expect(replyProblems(spec, "GET", "/api/portal/jobs", 200, { jobs: [{ ...l.json!.jobs[0], postedAt: "2026-11-10T08:00:00.000000+00:00" }] })).not.toEqual([]);
+  });
+});
+
+describe("CP1: a job change clears the candidate site's cached job pages", () => {
+  const SECRET = "fake-revalidate-secret-fake-revalidate-secret";
+  let R: typeof import("../src/revalidate"), REVALIDATE: Handler, calls = 0, failing = false;
+  const flush = async () => { await Promise.all(state.after.splice(0).map((f) => f())); return state.cleared.splice(0); };
+  let JOBS: [string, string | undefined][];
+  beforeAll(async () => {
+    R = await import("../src/revalidate");
+    JOBS = R.JOB_PATHS.map((t) => [t.path, t.type]);
+    ({ POST: REVALIDATE } = await import("../../../apps/candidate/app/api/revalidate/route"));
+    Object.assign(process.env, { REVALIDATE_SECRET: SECRET, CANDIDATE_AUTH_URL: "http://localhost:3000" });
+    // the candidate site, reached without a network: the signed Request goes straight to its real route handler
+    vi.stubGlobal("fetch", async (url: URL | string, init?: RequestInit) => { calls++; if (failing) throw new TypeError("fetch failed"); return REVALIDATE(new Request(url, init)); });
+  });
+  afterAll(() => { vi.unstubAllGlobals(); for (const k of ["REVALIDATE_SECRET", "CANDIDATE_AUTH_URL"]) delete process.env[k]; });
+  beforeEach(async () => { await flush(); calls = 0; });
+
+  it("a live post, an edit of a live job, a draft going live, a renewal and a close each send one signed call with JOB_PATHS", async () => {
+    const c = await company();
+    const id = (await post(c.owner.cookie, good)).json!.jobId;
+    expect(await flush()).toEqual(JOBS);
+    expect((await edit(c.owner.cookie, { ...good, jobId: id, county: "Cork" })).status).toBe(200);
+    expect(await flush()).toEqual(JOBS);
+    const d = (await post(c.owner.cookie, { ...good, status: "draft" })).json!.jobId;
+    expect(await flush()).toEqual([]); // a draft is not public
+    expect((await edit(c.owner.cookie, { ...good, status: "draft", jobId: d, title: "Fake Draft Title" })).status).toBe(200);
+    expect(await flush()).toEqual([]); // still a draft
+    expect((await edit(c.owner.cookie, { ...good, jobId: d })).json).toMatchObject({ status: "live" });
+    expect(await flush()).toEqual(JOBS);
+    expect((await renew(c.owner.cookie, { jobId: id })).status).toBe(200);
+    expect(await flush()).toEqual(JOBS);
+    expect((await close(c.owner.cookie, { jobId: id, hireAnswer: "no" })).status).toBe(200);
+    expect(await flush()).toEqual(JOBS);
+    expect(calls).toBe(5);
+  });
+  it("nothing is sent when nothing public changed or the change was refused: a draft close, a rules refusal, another company, a viewer, no session, a foreign origin", async () => {
+    const c = await company(), other = await company();
+    const d = (await post(c.owner.cookie, { ...good, status: "draft" })).json!.jobId;
+    const live = (await post(c.owner.cookie, good)).json!.jobId;
+    await flush(); calls = 0;
+    expect((await close(c.owner.cookie, { jobId: d })).status).toBe(200);
+    expect((await post(c.owner.cookie, { ...good, salaryLow: 30000, salaryHigh: null })).status).toBe(422);
+    expect((await close(other.owner.cookie, { jobId: live, hireAnswer: "no" })).status).toBe(404);
+    expect((await edit(other.owner.cookie, { ...good, jobId: live })).status).toBe(404);
+    expect((await post(c.viewer.cookie, good)).status).toBe(403);
+    expect((await close(undefined, { jobId: live, hireAnswer: "no" })).status).toBe(401);
+    expect((await close(c.owner.cookie, { jobId: live, hireAnswer: "no" })).status).toBe(200); // the one change that counts
+    expect((await call(closePOST, "/close", c.owner.cookie, { jobId: live, hireAnswer: "no" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect(await flush()).toEqual(JOBS);
+    expect(calls).toBe(1);
+  });
+  it("a failing candidate site leaves the job change committed, with one log line and no secret", async () => {
+    const c = await company();
+    const id = (await post(c.owner.cookie, good)).json!.jobId;
+    await flush();
+    failing = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await close(c.owner.cookie, { jobId: id, hireAnswer: "yes" });
+      expect([r.status, r.json]).toEqual([200, { jobId: id, status: "closed" }]);
+      expect(await flush()).toEqual([]);
+      expect((await job(id)).status).toBe("closed");
+      expect(err).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(err.mock.calls)).not.toContain(SECRET);
+    } finally { failing = false; err.mockRestore(); }
+  });
+  it("budget: the call adds no statement to the job write (post, edit, close counted with it on and off)", async () => {
+    const c = await company();
+    const id = (await post(c.owner.cookie, good)).json!.jobId;
+    const [, onPost] = await counted(() => post(c.owner.cookie, good));
+    const [, onEdit] = await counted(() => edit(c.owner.cookie, { ...good, jobId: id, county: "Cork" }));
+    await flush();
+    const env = { s: process.env.REVALIDATE_SECRET };
+    delete process.env.REVALIDATE_SECRET;
+    try {
+      const [, offPost] = await counted(() => post(c.owner.cookie, good));
+      const [, offEdit] = await counted(() => edit(c.owner.cookie, { ...good, jobId: id, county: "Galway" }));
+      expect(await flush()).toEqual([]);
+      expect([onPost, onEdit]).toEqual([offPost, offEdit]);
+      expect(onPost).toBeLessThanOrEqual(BUDGET.post);
+      expect(onEdit).toBeLessThanOrEqual(BUDGET.edit);
+    } finally { process.env.REVALIDATE_SECRET = env.s; }
+    await post(c.owner.cookie, good);
+    const [cleared, nFlush] = await counted(flush);
+    expect([cleared, nFlush]).toEqual([JOBS, 0]); // the clearing, the candidate route included, reads no database
   });
 });

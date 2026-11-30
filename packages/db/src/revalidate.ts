@@ -21,8 +21,12 @@ export const CONTENT_PATHS: Target[] = [
 export const LEGAL_PATHS: Target[] = ["/privacy", "/terms", "/cookies", "/employer-acceptable-use", "/data-retention"].map((path) => ({ path }));
 /** Every page under the root layout: for what the frame shows on every page (the footer's rules date). */
 export const ALL_PAGES: Target = { path: "/", type: "layout" };
+/** Every cached candidate page that shows a job: a job becoming visible, changing, or leaving clears them all (CP1). */
+// ponytail: pattern-level clearing, so a busy day of job changes regenerates every visited job, company and occupation page once; per-job paths
+// ("/jobs/<slug>", "/companies/<slug>") when that load shows.
+export const JOB_PATHS: Target[] = [{ path: "/jobs/[job]", type: "page" }, { path: "/companies/[slug]", type: "page" }, { path: "/occupations/[slug]", type: "page" }, { path: "/" }];
 const key = (t: Target) => `${t.path} ${t.type ?? ""}`;
-const PATHS = new Set([...CONTENT_PATHS, ...LEGAL_PATHS, ALL_PAGES].map(key));
+const PATHS = new Set([...CONTENT_PATHS, ...LEGAL_PATHS, ALL_PAGES, ...JOB_PATHS].map(key));
 
 export const signBody = (body: string, secret: string) => createHmac("sha256", secret).update(body).digest("hex");
 const secretOf = (env: Record<string, string | undefined>) => (env.REVALIDATE_SECRET && env.REVALIDATE_SECRET.length >= MIN_SECRET ? env.REVALIDATE_SECRET : null);
@@ -69,3 +73,11 @@ export async function revalidateCandidate(env: Record<string, string | undefined
 
 /** Whether revalidateCandidate would send anything: a route handler schedules it in after() only then, so a test or a development run never needs a request scope for it. */
 export const revalidateOn = (env: Record<string, string | undefined>) => secretOf(env) !== null && !!env.CANDIDATE_AUTH_URL;
+
+/**
+ * A route handler's one call once a job write has committed: schedules the clearing of JOB_PATHS in `later` (next/server's after, so the answer is
+ * not held) when it is on. Never throws, and a failed clearing only logs one line (revalidateCandidate): the job change stands either way.
+ */
+export function clearJobPages(later: (task: () => Promise<boolean>) => void, env: Record<string, string | undefined> = process.env): void {
+  if (revalidateOn(env)) later(() => revalidateCandidate(env, JOB_PATHS));
+}

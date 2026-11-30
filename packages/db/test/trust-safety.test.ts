@@ -11,8 +11,14 @@ import { mergeCompanies } from "../src/merges";
 import { encodeIdCursor } from "../src/wire";
 import { createTestDb, urlFor, type TestDb } from "./db";
 import { fixtures } from "./fixtures";
+import { clearing } from "./clearing-harness";
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
+// CP1: next/server's after() is recorded and run in flush(), as Next runs it once the answer is sent; next/cache's revalidatePath is recorded. Off (no
+// REVALIDATE_SECRET) for every test but the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 // Statements and times measured on 12 November 2026 (median of 9 calls each, as account-review.test.ts does). Statement counts, counting every
 // pg.Client.query call: report list = role check + page (2); open case by hand = begin, role check, organisation lock, insert, audit, commit (6);
@@ -595,5 +601,127 @@ describe("budgets", () => {
     expect(median(list)).toBeLessThan(BUDGET.listMs);
     expect(median(open)).toBeLessThan(BUDGET.openMs);
     expect(median(decide)).toBeLessThan(BUDGET.decideMs);
+  });
+});
+
+describe("CP1: a trust and safety change clears the candidate site's cached job pages (#91: hidden at once)", () => {
+  const SECRET = "fake-revalidate-secret-fake-revalidate-secret";
+  let REVALIDATE: Handler, calls = 0, failing = false, JOBS: [string, string | undefined][];
+  const flush = async () => { await Promise.all(state.after.splice(0).map((f) => f())); return state.cleared.splice(0); };
+  beforeAll(async () => {
+    JOBS = (await import("../src/revalidate")).JOB_PATHS.map((t) => [t.path, t.type]);
+    ({ POST: REVALIDATE } = await import("../../../apps/candidate/app/api/revalidate/route"));
+    Object.assign(process.env, { REVALIDATE_SECRET: SECRET, CANDIDATE_AUTH_URL: "http://localhost:3000" });
+    // the candidate site, reached without a network: the signed Request goes straight to its real route handler
+    vi.stubGlobal("fetch", async (url: URL | string, init?: RequestInit) => { calls++; if (failing) throw new TypeError("fetch failed"); return REVALIDATE(new Request(url, init)); });
+  });
+  afterAll(() => { vi.unstubAllGlobals(); for (const k of ["REVALIDATE_SECRET", "CANDIDATE_AUTH_URL"]) delete process.env[k]; });
+
+  it("hide, a clear that brings the job back, and an uphold each send one signed call with JOB_PATHS; a refused or empty one sends none", async () => {
+    await flush(); calls = 0;
+    const co = await company({ jobs: 2 });
+    const r = await report(co.jobs[0]!);
+    await ok("ts1", "reports", { action: "hide", reportId: r });
+    expect(await flush()).toEqual(JOBS);
+    await no("ts1", "reports", { action: "hide", reportId: r }, 409, "already_hidden");
+    expect((await call("norole", "reports", { action: "clear", reportId: r })).status).toBe(403);
+    expect((await call("ts1", "reports", { action: "clear", reportId: r }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await call(null, "reports", { action: "clear", reportId: r })).status).toBe(401);
+    expect(await flush()).toEqual([]);
+    await ok("ts2", "reports", { action: "clear", reportId: r });
+    expect(await flush()).toEqual(JOBS);
+    const open = await report(co.jobs[1]!);
+    await ok("ts1", "reports", { action: "clear", reportId: open }); // it hid nothing: nothing comes back
+    expect(await flush()).toEqual([]);
+    const r2 = await report(co.jobs[0]!);
+    await ok("ts1", "reports", { action: "hide", reportId: r2 });
+    await ok("ts1", "reports", { action: "uphold", reportId: r2, caseKind: "false_claim", reasonCode: "false_sponsorship" });
+    expect(await flush()).toEqual([...JOBS, ...JOBS]);
+    expect(calls).toBe(4);
+  });
+  it("an instant-ban case and a decision that applied send one call each; a plain case opened by hand sends none", async () => {
+    await flush(); calls = 0;
+    const co = await company();
+    await ok("ts1", "cases", { action: "open", organisationId: co.org, caseKind: "false_claim", reasonCode: "false_sponsorship" });
+    expect(await flush()).toEqual([]);
+    const { caseId } = await ok("ts1", "cases", { action: "open", organisationId: co.org, caseKind: "instant_ban", reasonCode: "fake_company" });
+    expect(await flush()).toEqual(JOBS);
+    await no("ts1", "cases", { action: "decide", caseId, outcome: "strike" }, 400, "bad_outcome");
+    expect(await flush()).toEqual([]);
+    await ok("ts1", "cases", { action: "decide", caseId, outcome: "cleared" });
+    expect(await flush()).toEqual(JOBS);
+    expect(await jobRow(co.jobs[0]!)).toMatchObject({ status: "live" });
+    expect(calls).toBe(2);
+  });
+  it("a failing candidate site leaves the job hidden, with one log line and no secret", async () => {
+    await flush();
+    const co = await company();
+    const r = await report(co.jobs[0]!);
+    failing = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await ok("ts1", "reports", { action: "hide", reportId: r });
+      expect(await flush()).toEqual([]);
+      expect(await jobRow(co.jobs[0]!)).toMatchObject({ status: "hidden", hidden_reason: "report" });
+      expect(err).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(err.mock.calls)).not.toContain(SECRET);
+    } finally { failing = false; err.mockRestore(); }
+  });
+  it("budget: the call adds no statement to a hide, and the clearing reads no database", async () => {
+    await flush();
+    const counted = async <T,>(fn: () => Promise<T>): Promise<[T, number]> => {
+      const q = pg.Client.prototype.query;
+      let n = 0;
+      pg.Client.prototype.query = function (this: pg.Client, ...a: unknown[]) { n++; return (q as (...x: unknown[]) => unknown).apply(this, a); } as typeof q;
+      try { return [await fn(), n]; } finally { pg.Client.prototype.query = q; }
+    };
+    const a = await company(), b = await company();
+    const ra = await report(a.jobs[0]!), rb = await report(b.jobs[0]!);
+    const [, on] = await counted(() => ok("ts1", "reports", { action: "hide", reportId: ra }));
+    const [cleared, inFlush] = await counted(flush);
+    expect([cleared, inFlush]).toEqual([JOBS, 0]);
+    delete process.env.REVALIDATE_SECRET;
+    try {
+      const [, off] = await counted(() => ok("ts1", "reports", { action: "hide", reportId: rb }));
+      expect(await flush()).toEqual([]);
+      expect(on).toBe(off);
+    } finally { process.env.REVALIDATE_SECRET = SECRET; }
+  });
+});
+
+describe("CP1: a case confirm clears the candidate site's cached job pages", () => {
+  const c = clearing(state);
+  /** An instant-ban case decided as a ban by ts1, waiting for a second officer's confirm. */
+  const proposed = async () => {
+    const co = await company();
+    const { caseId } = await ok("ts1", "cases", { action: "open", organisationId: co.org, caseKind: "instant_ban", reasonCode: "fake_job" });
+    await ok("ts1", "cases", { action: "notify", caseId });
+    await pastWindow(caseId);
+    expect(await ok("ts1", "cases", { action: "decide", caseId, outcome: "ban" })).toMatchObject({ applied: false });
+    await c.flush(); // the open cleared already; the proposal changes nothing
+    return { co, caseId: caseId as string };
+  };
+  it("a confirm sends one signed call with JOB_PATHS; a proposal and a refused confirm send none", async () => {
+    const { co, caseId } = await proposed();
+    c.calls = 0;
+    await no("ts1", "cases", { action: "confirm", caseId }, 409, "same_person");
+    await no("reviewer", "cases", { action: "confirm", caseId }, 403, "not_trust_and_safety");
+    expect((await call(null, "cases", { action: "confirm", caseId })).status).toBe(401);
+    expect((await call("ts2", "cases", { action: "confirm", caseId }, { origin: "https://evil.example" })).status).toBe(403);
+    expect(await c.flush()).toEqual([]);
+    await ok("ts2", "cases", { action: "confirm", caseId });
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(1);
+    expect((await orgRow(co.org)).status).toBe("banned");
+  });
+  it("a failing candidate site leaves the ban and the closed jobs in place", async () => {
+    const { co, caseId } = await proposed();
+    await c.failingSite(() => ok("ts2", "cases", { action: "confirm", caseId }));
+    expect((await orgRow(co.org)).status).toBe("banned");
+    expect((await jobRow(co.jobs[0]!)).status).toBe("closed");
+  });
+  it("budget: a confirm's statements are unchanged with the call on", async () => {
+    const a = await proposed(), b = await proposed();
+    await c.sameStatements(() => ok("ts2", "cases", { action: "confirm", caseId: a.caseId }), () => ok("ts2", "cases", { action: "confirm", caseId: b.caseId }));
   });
 });

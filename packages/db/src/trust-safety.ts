@@ -178,13 +178,14 @@ export async function hideReportedJob(db: Db, staff: string, reportId: string | 
   });
 }
 
-/** Not upheld: the report is cleared and a job it hid comes back. */
-export async function clearReport(db: Db, staff: string, reportId: string | number): Promise<void> {
-  await acting(db, staff, reportId, async (c, id) => {
+/** Not upheld: the report is cleared and a job it hid comes back. True when a job came back live (the cached candidate pages then clear). */
+export async function clearReport(db: Db, staff: string, reportId: string | number): Promise<boolean> {
+  return acting(db, staff, reportId, async (c, id) => {
     await lockReport(c, id);
-    await c.query(UNHIDE_JOB, [id]);
+    const back = (await c.query<{ status: string }>(`${UNHIDE_JOB} returning job.status`, [id])).rows.some((j) => j.status === "live");
     await decideReport(c, id, "cleared", staff);
     await audit(c, staff, "report_clear", "report", id, { status: "cleared" });
+    return back;
   });
 }
 

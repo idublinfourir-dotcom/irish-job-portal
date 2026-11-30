@@ -7,6 +7,8 @@ import { checkOrigin } from "../../../lib/account-review";
 import { checkLength, parseManual, refuse } from "../../../lib/companies";
 import { BadRequest, readQuery } from "../../../lib/admin-api";
 import { requireStaff } from "../../../lib/staff";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +30,11 @@ export async function POST(request: Request) {
     const staff = await requireStaff(request.headers);
     const b = parseManual(await request.text());
     const db = getPool();
-    if (b.action === "create") return Response.json({ ok: true, ...(await createManualPost(db, staff, b.post)) });
-    return Response.json({ ok: true, ...(await closeManualPost(db, staff, b.jobId)) });
+    // CP1: a staff post that went live, and a close, clear the cached job pages once committed (a draft was never public)
+    if (b.action === "create") { const r = await createManualPost(db, staff, b.post); if (r.status === "live") clearJobPages(after); return Response.json({ ok: true, ...r }); }
+    const r = await closeManualPost(db, staff, b.jobId);
+    clearJobPages(after);
+    return Response.json({ ok: true, ...r });
   } catch (e) {
     return refuse(e, "manual-jobs");
   }

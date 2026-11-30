@@ -3,6 +3,7 @@
 // comes from the session. The link is the job's matched client name (job.permit_employer_name_id) to that name's company; nothing else.
 import { decodeReviewCursor, getPool, QueueRefused, RATE, validId } from "@portal/db";
 import { isObject, no, ok, only, portalLogin, readPost, withinLimit } from "./company";
+import { cleared } from "./jobs";
 
 export const AGENCY_PAGE = 20;
 // Newest first on job_client_name_idx: at most a page per name of the company (a company has a few names), then the newest page of those.
@@ -57,7 +58,7 @@ export async function notRecognised(request: Request): Promise<Response> {
   if (!(await withinLimit(`report:${login.userId}`, RATE))) return no(429, "TOO_MANY_REQUESTS"); // the report limit, shared with the report route
   try {
     const r = (await getPool().query("select private.client_not_recognised($1, $2) r", [login.userId, body.jobId])).rows[0].r as { hidden: boolean };
-    return ok({ ok: true, hidden: r.hidden });
+    return cleared(ok({ ok: true, hidden: r.hidden }), r.hidden); // hidden at once (#91): the cached job pages clear
   } catch (e) {
     const { code, message = "" } = (e ?? {}) as { code?: string; message?: string };
     if (code !== "P0001") throw e;
