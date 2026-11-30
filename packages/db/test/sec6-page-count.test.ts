@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace() {}, refresh() 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 
 // Measured 30 Nov 2026: the home page (7 own reads, each with its session lookup here, where React cache is a pass-through) 24 statements with the
-// one count; on main (one count per candidateRead read, 5 of the 7) it was 29. The budget is the measured figure, so a second count fails it.
+// one count; on main (one count per candidateRead read, 6 of the 7; the case list has its own plumbing) it was 29. The budget is the measured figure, so a second count fails it.
 const BUDGET = { homeStatements: 24 };
 const secret = "trial-only-secret-trial-only-secret-32", BASE = "http://localhost:3000";
 type Handler = (r: Request) => Promise<Response>;
@@ -116,12 +116,13 @@ describe("SEC-6: one read count per signed-in page render", () => {
     expect(statements).toBeLessThanOrEqual(BUDGET.homeStatements);
   });
 
-  it("over the limit: every read of a page answers the limit (no data), the job page says so, and an API GET answers 429", async () => {
+  it("over the limit: the candidateRead reads of a page answer the limit (no data), the job page says so, and an API GET answers 429", async () => {
     const C = await member("c");
     expect((await SAVED_POST(new Request(`${BASE}/api/candidate/saved`, { method: "POST", headers: { ...jsonH, cookie: C.cookie, "x-vercel-forwarded-for": ip() }, body: JSON.stringify({ jobId }) }))).status).toBe(200);
-    await su.query("insert into candidate_rate_limit(id, key, count, last_request) values (gen_random_uuid()::text, $1, 300, $2)", [key(C.id), Date.now() + 60_000]);
-    const layout = await render(C.cookie, () => Layout({ children: "BODY" }));
-    expect([...layout.matchAll(/data-count[^>]*>(\d+)</g)]).toEqual([]); // no count of any of the 5 reads is shown
+    const shown = async () => [...(await render(C.cookie, () => Layout({ children: "BODY" }))).matchAll(/data-count[^>]*>(\d+)</g)].map((m) => m[1]);
+    expect(await shown()).not.toEqual([]); // control: under the limit the layout shows its counts
+    await su.query("update candidate_rate_limit set count = 300, last_request = $2 where key = $1", [key(C.id), Date.now() + 60_000]);
+    expect(await shown()).toEqual([]); // over it, none
     const saved = await render(C.cookie, () => Saved({ searchParams: Promise.resolve({}) }));
     expect(saved).toContain("We could not load your saved jobs");
     expect(saved).not.toContain("Fake F1 Nurse");
