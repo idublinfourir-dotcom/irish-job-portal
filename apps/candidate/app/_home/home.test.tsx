@@ -28,7 +28,7 @@ const full = (o: Partial<HomeData> = {}): HomeData => ({
   guides: { ok: true, data: [{ slug: "g-one", title: "Fake guide", checkedOn: "2026-11-01" }] },
   updates: { ok: true, data: [{ slug: "u-one", title: "Fake update", checkedOn: "2026-11-02" }] as never },
   occupations: { ok: true, data: [occ("2231", "Nurses", "critical-skills"), occ("5434", "Chefs", "ineligible")] },
-  tab: null, signedIn: false, ...o,
+  ...o,
 });
 const fail = { ok: false as const, status: 500, code: "ERROR" }, limited = { ok: false as const, status: 429, code: "TOO_MANY_REQUESTS", retryAfter: 42 };
 
@@ -59,7 +59,6 @@ describe("home page, normal state", () => {
   it("shows the sign-in box and blurred placeholder rows from the count and the flag", () => {
     expect(h).toContain("data-sign-in-for-more");
     expect(h).toContain("There are 14 live jobs."); // the sector tiles' own total, not the list's capped count (40 here)
-    expect(html(<HomeView data={full({ tab: "IT" })} />)).toContain("There are 9 live jobs.");
     expect(html(<HomeView data={full({ sectors: fail })} />)).toContain("There are 40 live jobs."); // the tiles' read failed: what the list counted
     const many = html(<HomeView data={full({ sectors: { ok: true, data: [{ sector: "health", jobs: 97 }, { sector: "IT", jobs: 253 }, { sector: "pharma and science", jobs: 110 }] } })} />);
     for (const t of ["There are 460 live jobs.", "97 live jobs", "250+ live jobs", "110 live jobs"]) expect(many, t).toContain(t); // #301
@@ -71,11 +70,13 @@ describe("home page, normal state", () => {
     expect(h).toContain("No live jobs yet"); // hospitality has none in the fixture
     expect(h).not.toMatch(/\b0 live jobs/);
     expect(h).toContain('href="/jobs?sector=IT"');
-    expect(h).toContain('role="tablist"');
-    expect(h.indexOf('href="/?sector=IT#latest-jobs"')).toBeLessThan(h.indexOf('href="/?sector=health#latest-jobs"'));
+    const chips = /<nav aria-label="Jobs by sector".*?<\/nav>/.exec(h)![0]; // CP1: links to the job search, the cached home page reads no ?sector=
+    expect(chips.indexOf('href="/jobs?sector=IT"')).toBeLessThan(chips.indexOf('href="/jobs?sector=health"'));
+    expect(chips).not.toContain("sector=care"); // no live job, no chip
+    expect(h).not.toMatch(/role="tab|aria-selected|href="\/\?sector=/);
   });
   it("lets the sector chip row shrink and scroll inside the toolbar, so a phone page never scrolls sideways (bug at 390 px, 23 Nov)", () => {
-    expect(h).toMatch(/class="flex min-w-0 max-w-full flex-wrap[^"]*"><div role="tablist"[^>]*class="flex min-w-0 max-w-full[^"]*overflow-x-auto/);
+    expect(h).toMatch(/class="flex min-w-0 max-w-full flex-wrap[^"]*"><nav aria-label="Jobs by sector" class="flex min-w-0 max-w-full[^"]*overflow-x-auto/);
   });
   it("prints the DETE figures with their period and a link to DETE, never a frame number", () => {
     expect(h).toContain("33,362");
@@ -155,7 +156,6 @@ describe("home page, other states", () => {
     expect(h).not.toContain("data-sign-in-for-more");
     expect(h).not.toContain("data-placeholder");
   });
-  it("marks the active tab", () => expect(html(<HomeView data={full({ tab: "IT" })} />)).toMatch(/aria-selected="true"[^>]*href="\/\?sector=IT#latest-jobs"/));
   it("empty: no jobs and no sectors", () => {
     const h = html(<HomeView data={full({ jobs: { ok: true, data: { jobs: [], signInForMore: false, count: null } }, sectors: { ok: true, data: [] }, guides: { ok: true, data: [] }, updates: { ok: true, data: [] } })} />);
     expect(h).toContain("No jobs here yet");
@@ -163,12 +163,12 @@ describe("home page, other states", () => {
     expect(h).toContain("will appear here when they are published");
   });
   it("429 on every read: each section says how long to wait, nothing else breaks", () => {
-    const h = html(<HomeView data={{ minimums: limited, jobs: limited, sectors: limited, guides: limited, updates: limited, occupations: limited, tab: null, signedIn: false }} />);
+    const h = html(<HomeView data={{ minimums: limited, jobs: limited, sectors: limited, guides: limited, updates: limited, occupations: limited }} />);
     expect(h).toContain("Please try again in 42 seconds.");
     expect(h.match(/<h1/g)).toHaveLength(1);
   });
   it("other read errors: a reload notice, and the hero card is left out", () => {
-    const h = html(<HomeView data={{ minimums: fail, jobs: fail, sectors: fail, guides: fail, updates: fail, occupations: fail, tab: null, signedIn: false }} />);
+    const h = html(<HomeView data={{ minimums: fail, jobs: fail, sectors: fail, guides: fail, updates: fail, occupations: fail }} />);
     expect(h).toContain("This part could not be loaded");
     expect(h).not.toContain("From the rules table</p>");
   });
@@ -198,11 +198,12 @@ describe("helpers and metadata", () => {
 });
 
 describe("home leftovers closed by the main session", () => {
-  it("hides the create-account block for a signed-in candidate and shows it to a visitor", () => {
-    expect(html(<HomeView data={full({ signedIn: true })} />)).not.toContain('id="join-h"');
-    const out = html(<HomeView data={full({ signedIn: false })} />);
-    expect(out).toContain('id="join-h"');
-    expect(out).toContain("data-join"); // the footer runs on from it
+  it("CP1: the create-account block and the sign-in box are for a visitor only, under the hint switch (one cached page for every reader)", () => {
+    const out = html(<HomeView data={full()} />);
+    expect(out).toMatch(/<section data-join="[^"]*" data-out-only=""[^>]*aria-labelledby="join-h"/); // the footer runs on from it
+    expect(out).toMatch(/<div data-sign-in-for-more="[^"]*" data-out-only=""/);
+    expect(out).toMatch(/<div data-out-only="" class="relative mt-4"><ul aria-hidden="true"[^>]*><li data-placeholder/); // the blurred rows too
+    expect(out).not.toContain("data-in-only"); // nothing only for a candidate
   });
   it("no featured occupation in the list: the section is left out", () => {
     expect(html(<HomeView data={full({ occupations: { ok: true, data: [] } })} />)).not.toContain('id="occupations"');

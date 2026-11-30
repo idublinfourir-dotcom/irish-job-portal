@@ -28,11 +28,12 @@ let AUTH: Handler, REPORT: Handler, SAVED: Handler;
 const P: Record<string, { page: PageFn; meta: MetaFn }> = {};
 const ids: Record<string, string> = {};
 // statements of one warm render, and the median of 15 warm renders 
-const BUDGET = { company: 10, companyDb: 10, occupation: 8, guides: 8, guide: 5, updates: 5, checker: 6, help: 5, legal: 5, report: 1, medianMs: 60 };
+const BUDGET = { company: 10, home: 7, companyDb: 10, occupation: 8, guides: 8, guide: 5, updates: 5, checker: 6, help: 5, legal: 5, report: 1, medianMs: 60 };
 // Measured 24 Nov 2026 (visitor, warm): company 8 statements 9.0 ms; occupation 6, 7.5 ms; guides 6, 2.2 ms; guide 3, 1.4 ms; updates 3, 3.9 ms; checker 4, 4.9 ms; help 3, 2.0 ms; legal 3, 1.2 ms; report 0, 0.5 ms. Budget: measured plus two statements, and 60 ms.
+// CP1, measured 30 Nov 2026 (warm, visitor): home 5 statements (cached: the six reads, no counts; home-page.test.ts measured 17 per request).
 
 const PAGES: Record<string, string> = {
-  company: "../../../apps/candidate/app/companies/[slug]/page", occupation: "../../../apps/candidate/app/occupations/[slug]/page", guides: "../../../apps/candidate/app/guides/page",
+  company: "../../../apps/candidate/app/companies/[slug]/page", home: "../../../apps/candidate/app/page", occupation: "../../../apps/candidate/app/occupations/[slug]/page", guides: "../../../apps/candidate/app/guides/page",
   guide: "../../../apps/candidate/app/guides/[slug]/page", updates: "../../../apps/candidate/app/updates/page", checker: "../../../apps/candidate/app/eligibility-checker/page",
   help: "../../../apps/candidate/app/help/page", helpPage: "../../../apps/candidate/app/help/[slug]/page", privacy: "../../../apps/candidate/app/privacy/page",
   terms: "../../../apps/candidate/app/terms/page", cookies: "../../../apps/candidate/app/cookies/page", acceptable: "../../../apps/candidate/app/employer-acceptable-use/page",
@@ -490,6 +491,7 @@ describe("performance: statements and time of each page's reads", () => {
   it("each page stays inside its budget (visitor, warm)", async () => {
     const cases: [string, () => Promise<unknown>, number][] = [
       ["company", () => render("company", { params: { slug: "w3-hospital" } }), BUDGET.company],
+      ["home", () => render("home"), BUDGET.home],
       ["occupation", async () => render("occupation", { params: { slug: (await import("../../../apps/candidate/lib/occupations")).occupationSlug("2231")! } }), BUDGET.occupation],
       ["guides", () => render("guides"), BUDGET.guides],
       ["guide", () => render("guide", { params: { slug: "w3-guide-a" } }), BUDGET.guide],
@@ -516,9 +518,10 @@ describe("performance: statements and time of each page's reads", () => {
   });
 });
 
-describe("Stage 3 step 5: the cached pages (legal, guides, help) are the same for every visitor and read nothing of the request", () => {
+describe("Stage 3 step 5: the cached pages (legal, guides, help, occupation, home) are the same for every visitor and read nothing of the request", () => {
   const CACHED: [string, Record<string, string>?][] = [["privacy"], ["terms"], ["cookies"], ["acceptable"], ["retention"], ["guides"], ["guide", { slug: "w3-guide-a" }], ["help"], ["helpPage", { slug: "who-needs-a-permit" }],
-    ["occupation", { slug: "nurses" }]]; // step 6: an occupation with live jobs (2231), checked below
+    ["home"], // CP1: the home page
+    ["occupation", { slug: "nurses" }]]; // step 6: an occupation with live jobs (2231), checked below (keep it last)
   it("security: a candidate, portal, staff, forged and no cookie, and no request at all, give byte-equal HTML with no personal data", async () => {
     const { occupationSlug } = await import("../../../apps/candidate/lib/occupations");
     expect(occupationSlug("2231")).toBe(CACHED.at(-1)![1]!.slug);
@@ -538,7 +541,7 @@ describe("Stage 3 step 5: the cached pages (legal, guides, help) are the same fo
     }
   });
   it("each page module says how long it is kept, and a [slug] page renders nothing at build", async () => {
-    const LIFETIME: Record<string, number> = { privacy: 86400, terms: 86400, cookies: 86400, acceptable: 86400, retention: 86400, guides: 3600, guide: 3600, help: 3600, helpPage: 3600, occupation: 300 };
+    const LIFETIME: Record<string, number> = { privacy: 86400, terms: 86400, cookies: 86400, acceptable: 86400, retention: 86400, guides: 3600, guide: 3600, help: 3600, helpPage: 3600, occupation: 300, home: 300 };
     for (const [k] of CACHED) {
       const m = (await import(PAGES[k]!)) as { revalidate?: number; dynamic?: string; generateStaticParams?: () => Promise<unknown[]> };
       expect(m.revalidate, k).toBe(LIFETIME[k]);
@@ -554,7 +557,8 @@ describe("Stage 3 step 5: the cached pages (legal, guides, help) are the same fo
     } finally { pg.Pool.prototype.query = q; }
   });
   // measured 27 Nov 2026: 1 or 2 statements a content page, 4 the occupation page (its read, the jobs, the count, the text); the gated render was 6
-  const REGEN: Record<string, number> = { occupation: 4 };
+  // CP1, measured 30 Nov 2026: the home page 5 (home-page.test.ts measured 17 for the per-request home on 23 Nov)
+  const REGEN: Record<string, number> = { occupation: 4, home: 5 };
   it("performance: at most 3 statements a regeneration (the occupation page 4), none of them a session lookup or a read-limit count", async () => {
     const sql: string[] = [];
     const q = pg.Client.prototype.query;

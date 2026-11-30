@@ -315,19 +315,19 @@ function Latest({ d }: { d: HomeData }) {
         </p>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
           {tabs.length > 0 && (
-            <div role="tablist" aria-label="Sector" className="flex min-w-0 max-w-full gap-2 overflow-x-auto [scrollbar-width:none]">
-              <A role="tab" aria-selected={d.tab === null} href="/#latest-jobs" className={chip(d.tab === null)}>All</A>
+            <nav aria-label="Jobs by sector" className="flex min-w-0 max-w-full gap-2 overflow-x-auto [scrollbar-width:none]">
+              <span className={chip(true)}>All</span>
               {tabs.map((x) => (
-                <A key={x.sector} role="tab" aria-selected={d.tab === x.sector} href={`/?sector=${encodeURIComponent(x.sector)}#latest-jobs`} className={chip(d.tab === x.sector)}>
+                <A key={x.sector} href={`${jobsPath}?sector=${encodeURIComponent(x.sector)}`} className={chip(false)}>
                   {sectorLabel(x.sector)}
                 </A>
               ))}
-            </div>
+            </nav>
           )}
           <p className="text-small text-muted">Sort by <strong className="text-ink">Newest</strong></p>
         </div>
       </div>
-      {!d.jobs.ok ? <Unavailable r={d.jobs} /> : <JobsGrid j={d.jobs.data} count={searchCount(d.sectors.ok ? d.sectors.data : undefined, d.tab, d.jobs.data.count)} />}
+      {!d.jobs.ok ? <Unavailable r={d.jobs} /> : <JobsGrid j={d.jobs.data} count={searchCount(d.sectors.ok ? d.sectors.data : undefined, null, d.jobs.data.count)} />}
     </>
   );
 }
@@ -366,11 +366,12 @@ function JobTile({ c, i }: { c: JobCard; i: number }) {
   );
 }
 
+/** The sign-in box and its blurred rows are for a visitor only (data-out-only, the hint switch): the cached page is the visitor's read. */
 function JobsGrid({ j, count }: { j: Jobs; count: Count | null }) {
   if (!j.jobs.length) return <EmptyState title="No jobs here yet">Try another sector, or look at every job.</EmptyState>;
   const hidden = j.signInForMore ? Math.min(3, Math.max(0, (count?.n ?? JOBS_LIMIT + 3) - j.jobs.length)) : 0;
   const box = j.signInForMore && (
-    <div data-sign-in-for-more className={`flex flex-col gap-4 rounded-[2rem] bg-ink p-5 text-white sm:flex-row sm:items-center sm:justify-between ${hidden ? "absolute inset-x-0 top-6 z-[1] mx-auto max-w-[56rem]" : "mx-auto mt-6 max-w-[56rem]"}`}>
+    <div data-sign-in-for-more data-out-only="" className={`flex flex-col gap-4 rounded-[2rem] bg-ink p-5 text-white sm:flex-row sm:items-center sm:justify-between ${hidden ? "absolute inset-x-0 top-6 z-[1] mx-auto max-w-[56rem]" : "mx-auto mt-6 max-w-[56rem]"}`}>
       <div className="flex items-center gap-4">
         <Go tone="peach" icon="lock" className="hidden sm:grid" />
         <div>
@@ -392,7 +393,7 @@ function JobsGrid({ j, count }: { j: Jobs; count: Count | null }) {
         {j.jobs.map((c, i) => <li key={c.id}><JobTile c={c} i={i} /></li>)}
       </ul>
       {hidden > 0 ? (
-        <div className="relative mt-4">
+        <div data-out-only="" className="relative mt-4">
           <ul aria-hidden="true" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: hidden }, (_, i) => (
               <li key={i} data-placeholder className={i > 0 ? "hidden md:block" : undefined}>
@@ -735,10 +736,10 @@ function Faq({ d }: { d: HomeData }) {
   );
 }
 
-/** The dark join band the footer runs on from (frame N01): only for a visitor. data-join tells the footer to drop its gap and corners. */
+/** The dark join band the footer runs on from (frame N01): only for a visitor (data-out-only, the hint switch). data-join tells the footer to drop its gap and corners. */
 function Join() {
   return (
-    <section data-join aria-labelledby="join-h" className="mt-12 rounded-t-[2.5rem] bg-ink text-white">
+    <section data-join data-out-only="" aria-labelledby="join-h" className="mt-12 rounded-t-[2.5rem] bg-ink text-white">
       <div className={`${wrap} flex flex-col items-start justify-between gap-8 border-b border-white/15 py-14 lg:flex-row lg:items-center`}>
         <h2 id="join-h" className="text-[2.4rem] leading-[1.3] text-white sm:text-[3.75rem]">
           Create a <Hl c="green">free</Hl> account <Dot tone="peach" /><br />and see <Hl c="peach">every job</Hl>
@@ -779,7 +780,7 @@ export function HomeView({ data: d }: { data: HomeData }) {
       <Guides d={d} />
       <Scam />
       <Faq d={d} />
-      {!d.signedIn && <Join />}
+      <Join />
     </>
   );
 }

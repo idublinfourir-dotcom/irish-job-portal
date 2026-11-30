@@ -31,7 +31,7 @@ vi.mock("react", async (real) => ({
 
 const BASE = "http://localhost:3000";
 let db: TestDb, su: pg.Pool;
-let loadHome: typeof import("../../../apps/candidate/app/_home/load").loadHome, data: typeof import("../../../apps/candidate/lib/data");
+let data: typeof import("../../../apps/candidate/lib/data");
 let AUTH: (r: Request) => Promise<Response>;
 
 beforeAll(async () => {
@@ -40,7 +40,6 @@ beforeAll(async () => {
   await seedSignupTerms(su);
   Object.assign(process.env, { DATABASE_URL: urlFor(db.name, "app_candidate"), DATABASE_SSL: "disable", CANDIDATE_AUTH_URL: BASE, CANDIDATE_AUTH_SECRET: "trial-only-secret-trial-only-secret-32" });
   ({ POST: AUTH } = await import("../../../apps/candidate/app/api/auth/candidate/[...all]/route"));
-  ({ loadHome } = await import("../../../apps/candidate/app/_home/load"));
   data = await import("../../../apps/candidate/lib/data");
 });
 afterAll(async () => {
@@ -48,6 +47,14 @@ afterAll(async () => {
   await db.drop();
 });
 
+// CP1 (30 Nov 2026): the home page is cached now and makes no gated read, so the proofs below make the six gated reads (and the sign-in check) the
+// per-request home made, in one request: the many-reads render the count is about.
+const loadHome = async () => {
+  const [jobs, sectors, minimums, guides, updates, occupations, signedIn] = await Promise.all([
+    data.readJobs({ sort: "newest" }), data.readSectors(), data.readMinimums(), data.readGuides(), data.readUpdates(), data.readOccupations(), data.readSignedIn(),
+  ]);
+  return { jobs, sectors, minimums, guides, updates, occupations, signedIn };
+};
 /** One page request: the headers it came with, and a fresh React cache. */
 const page = <T>(h: Record<string, string>, fn: () => Promise<T>) => request.run({ headers: new Headers(h), memo: new Map() }, fn);
 const ipKeys = (ip: string) => [`read:ip:${ip}:60000`, `read:ip:${ip}:3600000`];

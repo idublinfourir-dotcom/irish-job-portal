@@ -107,7 +107,7 @@ describe("the numbers a visitor reads (#301)", () => {
     expect(t).toMatch(/of Irish permits 120\+ live jobs/); // the IT tile
     expect(t).toMatch(/7 live jobs/);
     expect(t).not.toMatch(/\b(131|123|124|148) (live )?jobs?\b/);
-    expect(words(await open("home", { sector: "IT" }))).toContain("There are 120+ live jobs.");
+    // CP1: the home page has no sector tab of its own any more (its chips go to /jobs?sector=, counted in the search case below)
   });
   it("search: the heading, the sign-in box and the sector list, for no filter, a sector, a keyword and a county", async () => {
     const want: [Record<string, string>, string, number][] = [[{}, "130+ jobs", 130], [{ sector: "IT" }, "120+ jobs", 120], [{ sector: "health" }, "7 jobs", 7], [{ q: "zebra" }, "130+ jobs", 130], [{ county: "Cork" }, "120+ jobs", 124], [{ occupationCode: "2136" }, "120+ jobs", 123], [{ sector: "care" }, "0 jobs", 0]];
@@ -136,11 +136,11 @@ describe("the numbers a visitor reads (#301)", () => {
     expect((await su.query("select count(*)::int as n from job where sector = 'IT' and status = 'live'")).rows[0].n).toBe(253);
     const slug = occupationSlug("2136")!;
     const seen = {
-      tile: words(await open("home")), home: words(await open("home", { sector: "IT" })), sector: words(await open("search", { sector: "IT" })),
+      tile: words(await open("home")), home: words(await open("home")), sector: words(await open("search", { sector: "IT" })),
       code: words(await open("search", { occupationCode: "2136" })), company: words(await open("company", {}, SLUG.A)), occupation: words(await open("occupation", {}, slug)),
     };
     expect(seen.tile).toMatch(/of Irish permits 250\+ live jobs/);
-    expect(seen.home).toContain("There are 250+ live jobs.");
+    expect(seen.home).toContain("There are 260+ live jobs."); // CP1: the whole list now (130+ before the 126 more), not the IT tab
     expect(seen.sector).toContain("250+ jobs"); expect(seen.sector).toContain("You can see 6 of 250+."); expect(seen.sector).toContain("IT (250+)");
     expect(seen.code).toContain("250+ jobs"); expect(seen.company).toContain("250+ live jobs"); expect(seen.occupation).toContain("See 250+ jobs");
     for (const [k, t] of Object.entries(seen)) expect(t, k).not.toMatch(/200\+|\b253\b/);
