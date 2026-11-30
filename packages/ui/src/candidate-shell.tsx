@@ -205,11 +205,12 @@ export function PublicDataCredit() {
 
 /**
  * The dark footer with rounded top corners (frame N01). A page whose last block is a dark band marked data-join (the home page's join band)
- * runs straight into it: the footer then drops its gap and corners. `standingLine` and `rulesCheckedOn` come from the page's data, never typed here.
+ * runs straight into it: the footer then drops its gap and corners. Only for a visitor (CP1, 30 Nov 2026): the band is data-out-only on the cached
+ * home page, so for a signed-in candidate (html[data-in]) it is hidden and the footer keeps both. `standingLine` and `rulesCheckedOn` come from the page's data, never typed here.
  */
 export function SiteFooter({ standingLine, rulesCheckedOn }: { standingLine?: ReactNode; rulesCheckedOn?: string }) {
   return (
-    <footer className="mt-16 rounded-t-[2.5rem] bg-ink text-white/75 [main:has(>[data-join]:last-child)+&]:mt-0 [main:has(>[data-join]:last-child)+&]:rounded-none">
+    <footer className="mt-16 rounded-t-[2.5rem] bg-ink text-white/75 [html:not([data-in])_main:has(>[data-join]:last-child)+&]:mt-0 [html:not([data-in])_main:has(>[data-join]:last-child)+&]:rounded-none">
       <div className="mx-auto grid max-w-page gap-10 px-5 pb-10 pt-14 sm:px-8 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div className="flex flex-col gap-3">
           <Wordmark dark />

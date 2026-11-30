@@ -1,5 +1,5 @@
 // Unit tests (no browser, no network): each component is rendered to HTML and the markup is checked.
-import { COMPANIES_DIRECTORY_LIVE, SiteHeader } from "./candidate-shell";
+import { COMPANIES_DIRECTORY_LIVE, SiteFooter, SiteHeader } from "./candidate-shell";
 import { existsSync } from "node:fs";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -356,5 +356,16 @@ describe("Sign out", () => {
       expect(existsSync(new URL(`../../../apps/${app}/app/api/auth/${pool}/[...all]/route.ts`, import.meta.url)), app).toBe(true);
     }
     expect(html(<CandidateShell signedIn={false}>x</CandidateShell>)).not.toContain("data-sign-out");
+  });
+});
+
+// CP1 (30 Nov 2026): the home page's join band is data-out-only on the cached page, so the footer drops its gap and corners only while it is
+// shown (a visitor, no html[data-in]); a signed-in candidate keeps the footer's gap and corners.
+describe("site footer after the join band", () => {
+  it("runs on from the band only for a visitor", () => {
+    const cls = (/<footer class="([^"]*)"/.exec(html(<SiteFooter />))?.[1] ?? "").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+    expect(cls).toContain("[html:not([data-in])_main:has(>[data-join]:last-child)+&]:mt-0");
+    expect(cls).toContain("[html:not([data-in])_main:has(>[data-join]:last-child)+&]:rounded-none");
+    expect(cls).not.toMatch(/(^| )\[main:has/); // no rule that also fires for a signed-in candidate
   });
 });
