@@ -100,11 +100,21 @@ for (const pool of ["candidate", "portal"] as const) {
       expect(median(hit), `known ${hit} unknown ${miss}`).toBeLessThan(SEND_MS);
       expect(Math.abs(median(hit) - median(miss)), `known ${hit} unknown ${miss}`).toBeLessThan(GAP_MS);
     });
+    // 30 Nov 2026, CI flake (run 45992922341: "expected 94.85 to be greater than 250"). The old check was `a.ms - b.ms > SEND_MS - 50`: two wall-clock
+    // readings subtracted. The reply for the known address cannot come before the 300 ms send ends, so a.ms is at least about 300; a gap of 95 means
+    // the second call (unknown address, a few statements, normally tens of ms) itself took about 205 ms, a stall of the shared database or the event loop
+    // that has nothing to do with the send. The control now compares order, not time: the fake send records itself after its 300 ms wait, so if the
+    // known-address reply (read right after the call returns, no waiting for background tasks) already finds the record, the reply waited for the send.
     it("control: without the background handler the reply waits for the send, so the test above can see the leak", async () => {
-      const auth = make(pool, { background: false }), old = await known(make(pool), pool);
+      const auth = make(pool, { background: false }), old = await known(make(pool), pool), none = fresh(pool);
+      const sentTo = (to: string) => sent.filter((m) => m.to === to && m.kind === "reset");
+      expect(sentTo(old)).toHaveLength(0);
       const a = await call(auth, pool, "request-password-reset", { email: old, redirectTo: `${BASE}/reset` });
-      const b = await call(auth, pool, "request-password-reset", { email: fresh(pool), redirectTo: `${BASE}/reset` });
-      expect(a.ms - b.ms).toBeGreaterThan(SEND_MS - 50);
+      expect(a.status).toBe(200);
+      expect(sentTo(old), "the reply for the known address came before its send ended").toHaveLength(1);
+      const b = await call(auth, pool, "request-password-reset", { email: none, redirectTo: `${BASE}/reset` });
+      expect(b.status).toBe(200);
+      expect(sentTo(none)).toHaveLength(0); // the unknown address sends nothing, so the two replies differ by the whole send
     });
     it("a send that fails after the reply is logged with console.error (no address in the line), and the reply is unchanged", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
