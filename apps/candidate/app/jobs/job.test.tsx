@@ -1,12 +1,19 @@
 // Unit: the job page body rendered to HTML for every state (Critical Skills and General, each salary state, quota, registration, closed, signed in and out),
-// and the closed-job state with fixture data (B27 is not built yet).
+// and the closed-job state with fixture data (B27 is not built yet). CP1: the page HTML is the same for every reader; a candidate's own state (`me`) comes
+// through MyJob (and the saved mark through SavedMarks), as MyJobFromApi gives them in the browser. No `me`: the server HTML, both variants under the hint switch.
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { MyJob, SavedMarks, type Mine } from "./client";
 import { ClosedJob, CLOSED_WORDS } from "./closed";
 import { JobView, LAUNCH_B_APPLY, safeApplyUrl, type JobViewProps } from "./job-view";
 import { NOW, card, job } from "./test-fixtures";
 
-const view = (o: Partial<JobViewProps> = {}) => html(<JobView job={job()} now={NOW} path="/jobs/staff-nurse-cork-1042" signedIn={false} saved={false} stage={null} degree="relevant" prompt={null} similar={[]} {...o} />);
+const view = ({ me, ...o }: Partial<JobViewProps> & { me?: Partial<Mine> } = {}) => {
+  const page = <JobView job={job()} now={NOW} path="/jobs/staff-nurse-cork-1042" similar={[]} {...o} />;
+  if (!me) return html(page);
+  const m: Mine = { signedIn: true, saved: false, stage: null, degree: null, prompt: null, ...me };
+  return html(<MyJob.Provider value={m}><SavedMarks.Provider value={m.saved ? new Set([(o.job ?? job()).id]) : null}>{page}</SavedMarks.Provider></MyJob.Provider>);
+};
 
 describe("Critical Skills job", () => {
   it("shows the badge, the degree box with the read minimums, the permit notes and the standing line", () => {
@@ -16,8 +23,8 @@ describe("Critical Skills job", () => {
     expect(h).toMatch(/value="relevant"[^>]*checked=""|checked=""[^>]*value="relevant"/);
   });
   it("preselects the profile's degree answer", () => {
-    expect(view({ degree: "last_12_months" })).toContain("€36,848");
-    expect(view({ degree: "none", job: job({ salaryLow: 50000, salaryHigh: 50000 }) })).toContain("This job is below that minimum.");
+    expect(view({ me: { degree: "last_12_months" } })).toContain("€36,848");
+    expect(view({ me: { degree: "none" }, job: job({ salaryLow: 50000, salaryHigh: 50000 }) })).toContain("This job is below that minimum.");
   });
   it("is one H1 and one main-level heading structure", () => {
     expect(view().match(/<h1\b/g)).toHaveLength(1);
@@ -34,9 +41,8 @@ describe("the two heads and the frame parts", () => {
     expect(light).not.toContain("data-photo-block");
     expect(dark).not.toContain("<img"); // NS6: no photo ships
   });
-  it("shows the join band to a visitor only", () => {
-    expect(view()).toContain("data-join");
-    expect(view({ signedIn: true })).not.toContain("data-join");
+  it("sends the join band to everyone, hidden by the hint switch for a candidate (CP1: one cached HTML)", () => {
+    for (const h of [view(), view({ me: {} })]) expect(h).toMatch(/<section data-join="true" data-out-only=""/);
   });
   it("has the apply card for desktop and the sticky bar for phones, and the dark head's price from the read", () => {
     const h = view();
@@ -79,11 +85,13 @@ describe("salary states (C08)", () => {
   });
   it.each([
     ["HSE Dublin and North East", ["Salary minimum does not apply", "No salary minimum applies to this job", "It needs a relevant degree."], ["Salary is not stated, so we cannot say"]],
-    ["Beaumont Hospital", ["€68,911 a year", "Salary is not stated, so we cannot say if it clears the minimum."], ["Salary minimum does not apply", "No salary minimum applies"]],
-    ["Acme HSE Contractors", ["€68,911 a year"], ["Salary minimum does not apply", "No salary minimum applies"]],
+    // CP1: the pay card's chip is in the cached HTML, read with the default answer (a relevant degree), as a visitor always saw it; the degree box below
+    // says what the candidate's own answer means, so "Salary minimum does not apply" is no longer left out of the pay card for a profile without a degree
+    ["Beaumont Hospital", ["€68,911 a year", "Salary is not stated, so we cannot say if it clears the minimum."], ["No salary minimum applies"]],
+    ["Acme HSE Contractors", ["€68,911 a year"], ["No salary minimum applies"]],
   ])("a public pay job at %s, seen without a relevant degree (#300); with one it says only that no minimum applies", (employerName, has, hasNot) => {
     const pub = job({ employerName, passRoute: "public_pay", salaryLow: null, salaryHigh: null, salaryLine: null, payGrade: null });
-    const none = view({ job: pub, degree: "none" }), withDegree = view({ job: pub });
+    const none = view({ job: pub, me: { degree: "none" } }), withDegree = view({ job: pub });
     expect(none).toContain("Public sector pay scale applies");
     for (const t of has) expect(none).toContain(t);
     for (const t of hasNot) expect(none).not.toContain(t);
@@ -155,7 +163,7 @@ describe("small fixes", () => {
     expect(h.match(/data-icon="up-right"/g)!.length).toBeGreaterThanOrEqual(3);
   });
   it("gives Mark applied and Save the same width", () => {
-    const h = view({ signedIn: true });
+    const h = view({ me: {} });
     expect(h).toMatch(/<span class="inline-flex flex-col flex-1 items-stretch[^"]*"><button[^>]*aria-label="Save Staff Nurse"/);
     expect(h).toMatch(/<button[^>]*class="[^"]*flex-1[^"]*"[^>]*><svg[^>]*data-icon="check"[^>]*>.*<\/svg>Mark applied/);
   });
@@ -167,7 +175,8 @@ describe("small fixes", () => {
 
 describe("apply", () => {
   it("opens the employer's page in a new tab for a visitor, with no tracking words", () => {
-    const h = view();
+    const h = view({ me: { signedIn: false } }); // a hint left from an ended session: the routes answered 401
+    expect(view()).toMatch(/data-in-only=""[^>]*><div class="flex gap-3">.*Mark applied/); // the server HTML: only under the hint switch
     expect(h).toContain('href="https://jobs.example.test/nurse"');
     expect(h).toContain('target="_blank"');
     expect(h).toContain('rel="noopener noreferrer"');
@@ -176,19 +185,19 @@ describe("apply", () => {
     expect(h).not.toContain("Mark applied");
   });
   it("gives a signed-in candidate Mark applied, Save and the tracking line", () => {
-    const h = view({ signedIn: true });
+    const h = view({ me: {} });
     for (const t of ["Mark applied", "Save Staff Nurse", "When you come back we ask if you applied", "Report this job", "data-apply-bar"]) expect(h).toContain(t);
   });
   it("shows Applied for a tracked job and the saved state", () => {
-    const h = view({ signedIn: true, saved: true, stage: "applied" });
+    const h = view({ me: { saved: true, stage: "applied" } });
     expect(h).toContain("Applied");
     expect(h).not.toContain(">Mark applied<");
     expect(h).toContain("Saved: Staff Nurse");
   });
   it("shows the Did you apply prompt when the read has one for this job", () => {
-    const h = view({ signedIn: true, prompt: { clickId: "501", title: "Staff Nurse", employerName: "Example Care Ltd", county: "Cork" } });
+    const h = view({ me: { prompt: { clickId: "501", title: "Staff Nurse", employerName: "Example Care Ltd", county: "Cork" } } });
     for (const t of ["Did you apply?", "A click alone never counts.", "Not yet", "No, not for me", "Yes, I applied"]) expect(h).toContain(t);
-    expect(view({ signedIn: true })).not.toContain("Did you apply?");
+    expect(view({ me: {} })).not.toContain("Did you apply?");
   });
   it("refuses an apply address that is not http or https and shows no apply button", () => {
     for (const url of ["javascript:alert(1)", "data:text/html,x", "//evil.test/x", "ftp://x.test/", "https://a b.test"]) {
@@ -199,7 +208,7 @@ describe("apply", () => {
   });
   it("shows no on-site apply while Launch B is off", () => {
     expect(LAUNCH_B_APPLY).toBe(false);
-    const h = view({ job: job({ applicationRoute: "on_site", ownPageUrl: null }), signedIn: true });
+    const h = view({ job: job({ applicationRoute: "on_site", ownPageUrl: null }), me: {} });
     expect(h).toContain("Applying for this job is not open yet.");
     for (const t of ["Apply on Permitly", "Your profile and CV go to the employer", "Launch B", "screening"]) expect(h).not.toContain(t);
   });
@@ -207,7 +216,7 @@ describe("apply", () => {
 
 describe("nothing from a frame ships", () => {
   it("has no sample tag, job reference, signer box, old brand, hybrid or work-pattern tag, or currency line", () => {
-    const h = view({ signedIn: true });
+    const h = view({ me: {} });
     for (const t of ["Sample", "Job ref", "Signed by", "Permitly", "Hybrid", "Full time", "in your currency", "Trusted Partner", "Quota notice", "Launch B"]) expect(h).not.toContain(t);
   });
   it("escapes hostile text from the read", () => {

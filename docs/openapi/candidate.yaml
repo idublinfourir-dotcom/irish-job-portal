@@ -929,6 +929,53 @@ paths:
         '404': { $ref: '#/components/responses/PublicNotFound' }
         '429': { $ref: '#/components/responses/PublicTooMany' }
 
+  /api/job/view:
+    post:
+      operationId: countJobView
+      tags: [public]
+      summary: Count one view of a live job (S12)
+      description: |
+        Sent once by the job page in the browser (CP1: the page is cached at the CDN, so the server no longer counts a view while it renders).
+        Adds one view of the job today, only when the job is live and has not passed its closing day. A closed, hidden, under review or unknown
+        job counts nothing and gets the same 200 answer, so the route cannot be used to tell which jobs exist. Open to visitors; no session is read.
+        Order: Origin, body cap, JSON, id check (a bad request runs no statement), rate limit, the count.
+      security: [{}]
+      x-roles: [anyone]
+      x-body-cap: 200 characters
+      x-rate-limit: 60 a minute per client address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [jobId]
+              properties:
+                jobId: { $ref: '#/components/schemas/Id' }
+            example: { jobId: '1042' }
+      responses:
+        '200':
+          description: Taken (counted when the job is live, else nothing; the answer is the same).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+              example: { ok: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403':
+          description: '`BAD_ORIGIN`: the Origin header is not the candidate site.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeError' }
+              example: { code: BAD_ORIGIN }
+        '413': { $ref: '#/components/responses/BodyTooLarge' }
+        '429':
+          description: '`TOO_MANY_REQUESTS`: over 60 views a minute from one address. No Retry-After.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeError' }
+              example: { code: TOO_MANY_REQUESTS }
+
   /api/companies:
     get:
       operationId: listCompanies

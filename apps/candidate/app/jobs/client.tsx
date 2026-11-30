@@ -1,18 +1,19 @@
 "use client";
 // The interactive parts of the job pages: save, report, the apply card with the "Did you apply?" prompt, and the alert builder.
 // Everything else on the pages is server rendered. Every write goes through api.ts (the documented routes); a refusal is worded, never swallowed.
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { A, Button, Icon, Notice, cx } from "@portal/ui";
 import { EVIDENCE_MAX, REPORT_REASONS, answerPrompt, createAlert, logApplyClick, markApplied, reportJob, saveJob } from "./api";
 import { loginHref } from "./format";
 import { MODAL_BODY, MODAL_FOOT, Modal } from "./modal";
-import { Logo } from "./parts";
+import type { DegreeChoice } from "./degree";
+import { BySignIn, Logo } from "./parts";
 
 // ===== saved marks on a cached page (Stage 3 step 6) =====
 // A cached page is the visitor's HTML. When the hint cookie (lib/hint.ts) says signed in, this asks GET /api/candidate/saved once (the gated route, its own
 // session check) and every SaveButton inside shows its mark. No hint, or the route answers 401: no request result, no marks.
 export const SavedMarks = createContext<ReadonlySet<string> | null>(null);
-const HINTED = /(?:^|;\s*)cand_in=1(?:;|$)/;
+export const HINTED = /(?:^|;\s*)cand_in=1(?:;|$)/;
 export function SavedMarksFromApi({ children }: { children: ReactNode }) {
   const [ids, setIds] = useState<ReadonlySet<string> | null>(null);
   useEffect(() => {
@@ -24,6 +25,51 @@ export function SavedMarksFromApi({ children }: { children: ReactNode }) {
     return () => { live = false; };
   }, []);
   return <SavedMarks.Provider value={ids}>{children}</SavedMarks.Provider>;
+}
+
+// ===== the reader's own state on the cached job page (CP1) =====
+type Prompt = { clickId: string; title: string; employerName: string; county: string | null };
+/** What the job page shows of the reader. null (the server HTML, a visitor, or before the routes answered): the hint switch picks the variant. */
+export type Mine = { signedIn: boolean; saved: boolean; stage: string | null; degree: DegreeChoice | null; prompt: Prompt | null };
+export const MyJob = createContext<Mine | null>(null);
+type Get = (url: string, init?: RequestInit) => Promise<Response>;
+const MY_PROMPTS = "/api/candidate/did-you-apply";
+
+/** One view of this job (POST /api/job/view, S12), for every reader. Fire and forget: keepalive lets it finish if the reader leaves. */
+export const sendView = (jobId: string, f: Get) =>
+  f("/api/job/view", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId }) }).then(() => {}, () => {});
+
+/** The reader's own state of one job, from the candidate routes (each its own session check). No hint: no request, null. `degree`: also the profile (a Critical Skills job). */
+export async function myJob(jobId: string, degree: boolean, cookie: string, f: Get): Promise<Mine | null> {
+  if (!HINTED.test(cookie)) return null;
+  const get = (url: string) => f(url, { credentials: "same-origin" }).catch(() => null);
+  const body = async (r: Response | null) => (r?.ok ? ((await r.json().catch(() => null)) as unknown) : null);
+  const [job, profile, prompts] = await Promise.all([get(`/api/candidate/job?id=${encodeURIComponent(jobId)}`), degree ? get("/api/candidate/profile") : null, get(MY_PROMPTS)]);
+  if (job?.status === 401) return { signedIn: false, saved: false, stage: null, degree: null, prompt: null }; // a hint left over from an ended session
+  if (!job || (!job.ok && job.status !== 404)) return null; // not known (the read limit, a failure): keep the hint switch
+  const own = ((await body(job)) as { job?: { saved?: boolean; stage?: string | null } } | null)?.job; // 404 JOB_NOT_FOUND: signed in, neither saved nor tracked
+  const p = (await body(profile)) as { profile?: { degreeBox?: DegreeChoice } | null } | null;
+  const list = ((await body(prompts)) as { prompts?: unknown } | null)?.prompts;
+  const asked = Array.isArray(list) ? (list as (Prompt & { jobId: string })[]).find((x) => x?.jobId === jobId) : undefined;
+  return {
+    signedIn: true, saved: own?.saved === true, stage: own?.stage ?? null, degree: p?.profile?.degreeBox ?? null,
+    prompt: asked ? { clickId: asked.clickId, title: asked.title, employerName: asked.employerName, county: asked.county } : null,
+  };
+}
+
+/** Wraps the job page: counts the view once, and when the hint is set asks the reader's own state and gives it to JobActions, DegreeBox and every SaveButton of this job. */
+export function MyJobFromApi({ jobId, degree, children }: { jobId: string; degree: boolean; children: ReactNode }) {
+  const [me, setMe] = useState<Mine | null>(null);
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    const f: Get = (u, i) => fetch(u, i);
+    if (sent.current !== jobId) { sent.current = jobId; void sendView(jobId, f); } // once, also when development runs effects twice
+    let live = true;
+    myJob(jobId, degree, document.cookie, f).then((m) => { if (live) setMe(m); }, () => {});
+    return () => { live = false; };
+  }, [jobId, degree]);
+  const marks = useMemo(() => (me?.saved ? new Set([jobId]) : null), [me, jobId]);
+  return <MyJob.Provider value={me}><SavedMarks.Provider value={marks}>{children}</SavedMarks.Provider></MyJob.Provider>;
 }
 
 // ===== save =====
@@ -136,21 +182,22 @@ export function ReportJob({ jobId, title, signedIn, path, compact }: { jobId: st
 }
 
 // ===== apply, mark applied, save, and the "Did you apply?" prompt (N03, NM3, C10, M05) =====
-type Prompt = { clickId: string; title: string; employerName: string; county: string | null };
-const MY_PROMPTS = "/api/candidate/did-you-apply";
 const ON_DARK = "border-white text-white hover:bg-white/10 active:bg-white/20";
 
-export function JobActions({ jobId, title, applyUrl, unavailable, signedIn, saved, stage, prompt, path }: {
-  jobId: string; title: string; applyUrl: string | null; unavailable: string; signedIn: boolean; saved: boolean; stage: string | null; prompt: Prompt | null; path: string;
-}) {
-  const [applied, setApplied] = useState(stage !== null);
-  const [asking, setAsking] = useState<Prompt | null>(prompt);
+/** The apply card. Its signed-in state, stage and prompt come from MyJob; before that (the server HTML) both variants are sent under the hint switch. */
+export function JobActions({ jobId, title, applyUrl, unavailable, path }: { jobId: string; title: string; applyUrl: string | null; unavailable: string; path: string }) {
+  const me = useContext(MyJob);
+  const signedIn = me?.signedIn;
+  const [marked, setApplied] = useState(false);
+  const applied = marked || (me?.stage ?? null) !== null;
+  const [answered, setAsking] = useState<Prompt | null>();
+  const asking = answered === undefined ? (me?.prompt ?? null) : answered;
   const [error, setError] = useState<string>();
   const clicked = useRef(false);
 
   // After the candidate went to the employer's page, ask when they come back to this tab (the click is logged first, so the prompt exists).
+  // Only a signed-in click sets `clicked`, so a visitor never asks.
   useEffect(() => {
-    if (!signedIn) return;
     const back = async () => {
       if (!clicked.current || document.visibilityState !== "visible") return;
       clicked.current = false;
@@ -165,10 +212,10 @@ export function JobActions({ jobId, title, applyUrl, unavailable, signedIn, save
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };
-  }, [signedIn, jobId]);
+  }, [jobId]);
 
   const onApply = () => {
-    if (!signedIn) return; // a visitor just follows the link; nothing is logged (#287)
+    if (!(signedIn ?? HINTED.test(document.cookie))) return; // a visitor just follows the link; nothing is logged (#287)
     clicked.current = true;
     void logApplyClick(jobId); // fire and forget: the link opens either way (keepalive lets the request finish)
   };
@@ -206,19 +253,23 @@ export function JobActions({ jobId, title, applyUrl, unavailable, signedIn, save
         {applyUrl ? (
           <>
             <p className="text-small text-white/75">
-              We send you to their page. {signedIn ? "When you come back we ask if you applied, so you can track it." : "Log in first if you want us to track it."}
+              We send you to their page. <BySignIn signedIn={signedIn} yes="When you come back we ask if you applied, so you can track it." no="Log in first if you want us to track it." />
             </p>
             {apply("w-full")}
-            {signedIn ? (
-              <div className="flex gap-3">
-                {applied ? appliedMark : <Button variant="outline" onClick={mark} className={cx("flex-1", ON_DARK)}><Icon name="check" size={16} />Mark applied</Button>}
-                <SaveButton jobId={jobId} title={title} saved={saved} label />
-              </div>
-            ) : (
-              <p className="text-small text-white/75">
-                <A href={loginHref(path)} className="font-semibold text-white underline underline-offset-2">Log in</A> or <A href="/signup" className="font-semibold text-white underline underline-offset-2">create a free account</A> to save this job and track your application.
-              </p>
-            )}
+            <BySignIn
+              signedIn={signedIn}
+              yes={
+                <div className="flex gap-3">
+                  {applied ? appliedMark : <Button variant="outline" onClick={mark} className={cx("flex-1", ON_DARK)}><Icon name="check" size={16} />Mark applied</Button>}
+                  <SaveButton jobId={jobId} title={title} saved={false} label />
+                </div>
+              }
+              no={
+                <p className="text-small text-white/75">
+                  <A href={loginHref(path)} className="font-semibold text-white underline underline-offset-2">Log in</A> or <A href="/signup" className="font-semibold text-white underline underline-offset-2">create a free account</A> to save this job and track your application.
+                </p>
+              }
+            />
           </>
         ) : (
           <p className="text-small text-white/75">{unavailable}</p>
@@ -228,11 +279,11 @@ export function JobActions({ jobId, title, applyUrl, unavailable, signedIn, save
       {/* Phones: the sticky bar of frame NM3 (the card above is hidden below 1024 px). */}
       {applyUrl && (
         <div data-apply-bar className="fixed inset-x-3 bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-bento bg-white p-2 shadow-pop lg:hidden">
-          {signedIn && (applied ? (
+          <BySignIn signedIn={signedIn} no={null} yes={applied ? (
             <span className="inline-flex min-h-[42px] items-center gap-1.5 px-3 text-small font-semibold"><Icon name="check" size={16} />Applied</span>
           ) : (
             <Button variant="outline" onClick={mark}><Icon name="check" size={16} />Mark applied</Button>
-          ))}
+          )} />
           {apply("flex-1 min-w-0 px-4!")}
           {error && <p role="alert" className="w-full px-2 text-small font-semibold text-error">{error}</p>}
         </div>

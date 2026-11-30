@@ -4,7 +4,7 @@
 // A build with no DATABASE_URL (CI) makes the page per visit instead (connection()), never a cached failure.
 import "server-only";
 import { connection } from "next/server";
-import { BadContentInput, companyRead, getPool, guideRead, guidesRead, helpListRead, helpRead, jobsRead, legalRead, minimumsRead, occupationRead, occupationsRead, sectorsRead, updatesRead, type Work } from "@portal/db";
+import { BadContentInput, closedJobRead, companyRead, getPool, guideRead, guidesRead, helpListRead, helpRead, jobRead, jobsRead, legalRead, minimumsRead, occupationRead, occupationsRead, sectorsRead, similarRead, updatesRead, type Work } from "@portal/db";
 
 async function load(work: Work, query: Record<string, string> = {}): Promise<unknown> {
   if (!process.env.DATABASE_URL) await connection();
@@ -30,3 +30,7 @@ export const cachedLatestJobs = () => load(jobsRead, { sort: "newest" });
 export const cachedSectors = () => load(sectorsRead);
 export const cachedMinimums = () => load(minimumsRead);
 export const cachedOccupations = () => load(occupationsRead);
+/** CP1: the job page, the visitor's reads (a live job, its similar jobs, and the closed-job read B27 when the job read found nothing). */
+export const cachedJob = (id: string) => load(jobRead, { id });
+export const cachedSimilar = (id: string) => load(similarRead, { id });
+export const cachedClosedJob = (id: string) => load(closedJobRead, { id });
