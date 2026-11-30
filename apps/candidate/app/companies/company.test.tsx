@@ -143,3 +143,22 @@ describe("hostile company data", () => {
     expect(html(<NameTitle name="A B C D" />)).toMatch(/^A B <span[^>]*>C D<\/span>$/);
   });
 });
+
+describe("CP1 (#308): the cached company page (signedIn undefined, the visitor's read)", () => {
+  const many = company({ jobs: { jobs: [1, 2, 3, 4, 5, 6].map((n) => card({ id: String(n), title: `Fake Job ${n}` })), count: { n: 25, more: false }, signInForMore: true } });
+  const h = html(<CompanyView company={many} now={NOW} signedIn={undefined} savedIds={[]} path="/companies/example-care" />);
+  it("sends both report variants and both ends of the list under the hint switch", () => {
+    expect(h).toContain("Report this company");
+    expect(h).toContain("Log in to report this company");
+    expect(h).toMatch(/data-in-only=""[^>]*>.*?href="\/companies\/example-care\/jobs"[^>]*>See all 25 jobs/s);
+    expect(h).toMatch(/data-out-only=""[^>]*><div data-sign-in-for-more/);
+    expect(h).toContain("/login?next=%2Fcompanies%2Fexample-care%2Fjobs"); // a sign-in comes back to every job
+  });
+  it("has no saved mark, no save button and no pager", () => {
+    expect(h).not.toMatch(/aria-pressed|Saved:|aria-label="Pagination"/);
+    expect((h.match(/data-job-card="/g) ?? []).length).toBe(6);
+  });
+  it("a company with 6 jobs or fewer has no See all link", () => {
+    expect(html(<CompanyView company={company()} now={NOW} signedIn={undefined} savedIds={[]} path="/companies/example-care" />)).not.toContain("See all");
+  });
+});

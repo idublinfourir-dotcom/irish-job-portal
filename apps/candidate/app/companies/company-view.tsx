@@ -2,12 +2,13 @@
 // Not built, by decision #287: the CRO number and status (Q44), the company alert (Q43), the sector chip (Q112), per-legal-name permit counts, the designer's demo of the labels
 // on other companies. A frame photo is a neutral block (NS6). Every figure is the read's: nothing typed.
 import type { ReactNode } from "react";
-import { Breadcrumb, Icon, Pager, Pill } from "@portal/ui";
+import { Breadcrumb, Button, Icon, Pager, Pill } from "@portal/ui";
+import { companyPath } from "../../lib/paths";
 import { SignInMore } from "../_content/limit";
 import { Mark, SectionTitle, wrap } from "../_content/head";
 import { ResultCard, type CardJob } from "../jobs/card";
 import { initials, jobCount } from "../jobs/format";
-import { Join, PhotoBlock } from "../jobs/parts";
+import { BySignIn, Join, PhotoBlock } from "../jobs/parts";
 import { MONTH_NAMES, PermitChart, monthSeries, plural, shortMonth, yearBars } from "./chart";
 import { ReportCompany } from "./report-company";
 
@@ -20,7 +21,10 @@ export type CompanyData = {
   } | null;
   jobs: { jobs: CardJob[]; count: { n: number; more: boolean } | null; signInForMore: boolean };
 };
-export type CompanyProps = { company: CompanyData; now: Date; signedIn: boolean; savedIds: string[]; path: string; prevHref?: string; nextHref?: string };
+/** `signedIn` undefined: the cached page (CP1, #308), the visitor's read with both variants under the hint switch. */
+export type CompanyProps = { company: CompanyData; now: Date; signedIn: boolean | undefined; savedIds: string[]; path: string; prevHref?: string; nextHref?: string };
+/** CP1 (#308): every live job of a company, paged for a signed-in candidate, per request and noindex; the cached company page shows the first 6. */
+export const companyJobsPath = (slug: string) => `${companyPath(slug)}/jobs`;
 
 const TREND = { up: "Rising", down: "Falling", flat: "Steady" } as const;
 export const NOT_LINKED = "We could not match this employer to DETE records, so we claim nothing either way.";
@@ -43,7 +47,7 @@ export function siteOf(website: string | null): { host: string; href: string } |
 }
 const sum = (p: { permits: number }[]) => p.reduce((a, b) => a + b.permits, 0);
 
-function Identity({ c, path, signedIn }: { c: CompanyData; path: string; signedIn: boolean }) {
+function Identity({ c, path, signedIn }: { c: CompanyData; path: string; signedIn: boolean | undefined }) {
   const site = siteOf(c.website);
   const labels = c.labels;
   return (
@@ -64,7 +68,7 @@ function Identity({ c, path, signedIn }: { c: CompanyData; path: string; signedI
       <div className="flex flex-wrap items-center gap-2">
           {c.claimed && <Pill tone="green" className="min-h-0 gap-1.5 px-3 py-[5px] text-[13px]"><Icon name="check" size={14} />Claimed</Pill>}
           {labels.map((l) => <Pill key={l} tone={l === "Public sector pay scale employer" ? "lilac" : l === "First-time sponsor" ? "peach" : l === "Sponsorship claims removed" ? "peach" : "outline"} className="min-h-0 px-3 py-[5px] text-[13px]">{l}</Pill>)}
-        <ReportCompany companyId={c.id} name={c.name} signedIn={signedIn} path={path} />
+        <BySignIn signedIn={signedIn} yes={<ReportCompany companyId={c.id} name={c.name} signedIn path={path} />} no={<ReportCompany companyId={c.id} name={c.name} signedIn={false} path={path} />} />
       </div>
       {labels.includes("Sponsorship claims removed") && <p className="text-ui">{CLAIMS_REMOVED}</p>}
       {c.shortDescription && <p className="max-w-[44rem] break-words text-body text-muted">{c.shortDescription}</p>}
@@ -166,8 +170,15 @@ export function CompanyView({ company: c, now, signedIn, savedIds, path, prevHre
           <SectionTitle id="jobs-h">{total} live {total === "1" ? "job" : "jobs"} <Mark tone="peach">at this company</Mark></SectionTitle>
           <div className="mt-6 flex flex-col gap-3.5">
             {c.jobs.jobs.length === 0 && <p className="rounded-bento border border-dashed border-line bg-sand p-6 text-muted">This company has no live jobs right now. A job appears here when it passes our checks.</p>}
-            {c.jobs.jobs.map((j) => <ResultCard key={j.id} job={j} now={now} signedIn={signedIn} saved={savedIds.includes(j.id)} path={path} />)}
-            {c.jobs.signInForMore && <SignInMore shown={c.jobs.jobs.length} count={c.jobs.count} path={path} />}
+            {/* the cached page passes false: ResultCard (jobs/card.tsx) takes no undefined yet, so its save and report are left out there (hand-over CC) */}
+            {c.jobs.jobs.map((j) => <ResultCard key={j.id} job={j} now={now} signedIn={signedIn === true} saved={savedIds.includes(j.id)} path={path} />)}
+            {c.jobs.signInForMore && (
+              <BySignIn
+                signedIn={signedIn}
+                yes={<div className="mt-3 flex justify-center"><Button href={companyJobsPath(c.slug)} variant="outline" size="lg">See all {total} jobs <Icon name="arrow" size={16} /></Button></div>}
+                no={<SignInMore shown={c.jobs.jobs.length} count={c.jobs.count} path={companyJobsPath(c.slug)} />}
+              />
+            )}
           </div>
           {(prevHref || nextHref) && <div className="mt-6"><Pager prevHref={prevHref} nextHref={nextHref} /></div>}
         </section>

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { answers, seedSignupTerms } from "./better-auth-helper";
 import { createTestDb, urlFor, type TestDb } from "./db";
 import { loadSpec, replyProblems } from "./openapi";
+import { VISITOR_READ_RATES } from "../src/public-read";
 
 const { state } = vi.hoisted(() => ({ state: { headers: new Headers(), noHeaders: false } }));
 vi.mock("server-only", () => ({}));
@@ -28,12 +29,13 @@ let AUTH: Handler, REPORT: Handler, SAVED: Handler;
 const P: Record<string, { page: PageFn; meta: MetaFn }> = {};
 const ids: Record<string, string> = {};
 // statements of one warm render, and the median of 15 warm renders 
-const BUDGET = { company: 10, home: 7, companyDb: 10, occupation: 8, guides: 8, guide: 5, updates: 5, checker: 6, help: 5, legal: 5, report: 1, medianMs: 60 };
+const BUDGET = { company: 9, companyJobs: 10, home: 7, companyDb: 10, occupation: 8, guides: 8, guide: 5, updates: 5, checker: 6, help: 5, legal: 5, report: 1, medianMs: 60 };
 // Measured 24 Nov 2026 (visitor, warm): company 8 statements 9.0 ms; occupation 6, 7.5 ms; guides 6, 2.2 ms; guide 3, 1.4 ms; updates 3, 3.9 ms; checker 4, 4.9 ms; help 3, 2.0 ms; legal 3, 1.2 ms; report 0, 0.5 ms. Budget: measured plus two statements, and 60 ms.
-// CP1, measured 30 Nov 2026 (warm, visitor): home 5 statements (cached: the six reads, no counts; home-page.test.ts measured 17 per request).
+// CP1, measured 30 Nov 2026 (warm, visitor): company 7 statements (cached: no session or read count; it was 8 per request), companyJobs 8 (the per-request route, today's
+// page code), home 5 (cached: the six reads, no counts; home-page.test.ts measured 17 per request).
 
 const PAGES: Record<string, string> = {
-  company: "../../../apps/candidate/app/companies/[slug]/page", home: "../../../apps/candidate/app/page", occupation: "../../../apps/candidate/app/occupations/[slug]/page", guides: "../../../apps/candidate/app/guides/page",
+  company: "../../../apps/candidate/app/companies/[slug]/page", companyJobs: "../../../apps/candidate/app/companies/[slug]/jobs/page", home: "../../../apps/candidate/app/page", occupation: "../../../apps/candidate/app/occupations/[slug]/page", guides: "../../../apps/candidate/app/guides/page",
   guide: "../../../apps/candidate/app/guides/[slug]/page", updates: "../../../apps/candidate/app/updates/page", checker: "../../../apps/candidate/app/eligibility-checker/page",
   help: "../../../apps/candidate/app/help/page", helpPage: "../../../apps/candidate/app/help/[slug]/page", privacy: "../../../apps/candidate/app/privacy/page",
   terms: "../../../apps/candidate/app/terms/page", cookies: "../../../apps/candidate/app/cookies/page", acceptable: "../../../apps/candidate/app/employer-acceptable-use/page",
@@ -195,25 +197,33 @@ describe("P9: /companies/<slug>", () => {
     expect(h).not.toContain('aria-label="Pagination"');
     for (const t of ["W3 Draft Role", "W3 Closed Role", "W3 Hidden Role", "close_reason", "hidden_reason", "search_vector", "claims_removed_at", "CRO", "Get alerts"]) expect(h).not.toContain(t);
   });
-  it("pages a signed-in candidate with Previous and Next (20 a page), forward and back through the trail, marks saved jobs and offers the report", async () => {
+  it("CP1: the cached page gives a signed-in candidate the visitor's 6 jobs and a See all link to /companies/<slug>/jobs; a company with 6 or fewer has none", async () => {
     const { cookie } = await login();
-    const first = await render("company", { params: { slug: "w3-big" }, cookie });
+    const h = await render("company", { params: { slug: "w3-big" }, cookie });
+    expect(cards(h)).toBe(6);
+    expect(h).toMatch(/data-in-only=""[^>]*>.*?href="\/companies\/w3-big\/jobs"[^>]*>See all 25 jobs/s);
+    expect(h).toContain("/login?next=%2Fcompanies%2Fw3-big%2Fjobs"); // the visitor's sign-in box comes back to every job
+    expect(await render("company", { params: { slug: "w3-other" } })).not.toContain("See all");
+  });
+  it("/companies/<slug>/jobs pages a signed-in candidate with Previous and Next (20 a page), forward and back through the trail, marks saved jobs and offers the report", async () => {
+    const { cookie } = await login();
+    const first = await render("companyJobs", { params: { slug: "w3-big" }, cookie });
     expect(cards(first)).toBe(20);
     expect(first).toContain("25 live jobs");
     expect(first).toContain("Report this company");
     expect(first).toContain(">Next<");
     expect(first).not.toContain("data-sign-in-for-more");
-    const next = /href="(\/companies\/w3-big\?[^"]+)"/.exec(first)![1]!.replaceAll("&amp;", "&");
+    const next = /href="(\/companies\/w3-big\/jobs\?[^"]+)"/.exec(first)![1]!.replaceAll("&amp;", "&");
     const q = Object.fromEntries(new URL(next, BASE).searchParams);
     expect(q.back).toBeUndefined();
-    const second = await render("company", { params: { slug: "w3-big" }, sp: q, cookie });
+    const second = await render("companyJobs", { params: { slug: "w3-big" }, sp: q, cookie });
     expect(cards(second)).toBe(5);
     expect(second).toContain('rel="prev"');
-    expect(second).toContain('href="/companies/w3-big"'); // Previous from the second page is the first
+    expect(second).toContain('href="/companies/w3-big/jobs"'); // Previous from the second page is the first
     expect(second).not.toContain(">Next</a>");
     const saved = await write(SAVED, cookie, { jobId: await job(ids["w3-hospital"]!, "Wthree Hospital Group", "W3 Saved Nurse") });
     expect(saved.status).toBe(200);
-    expect(await render("company", { params: { slug: "w3-hospital" }, cookie })).toContain("Saved: W3 Saved Nurse");
+    expect(await render("companyJobs", { params: { slug: "w3-hospital" }, cookie })).toContain("Saved: W3 Saved Nurse");
   });
   it("a company with no live job still has its page; the three labels have their words", async () => {
     const e = await render("company", { params: { slug: "w3-empty" } });
@@ -228,22 +238,49 @@ describe("P9: /companies/<slug>", () => {
   it("redirects a merged company to the company it moved to (308) and answers 404 for unknown, rejected and closed companies and for hostile slugs", async () => {
     const d = await digestOf(render("company", { params: { slug: "w3-old" } }));
     expect(d).toMatch(/NEXT_REDIRECT;(replace|push);\/companies\/w3-new;308/);
-    for (const slug of ["w3-rejected", "w3-closed-co", "no-such-company", "", "UPPER", "a b", "x'--", "a".repeat(500), "../etc/passwd", "w3-hospital%00", "é", "w3-hospital/../x", "<script>"])
-      expect(await digestOf(render("company", { params: { slug } })), slug.slice(0, 30)).toMatch(NOT_FOUND);
+    expect(await digestOf(render("companyJobs", { params: { slug: "w3-old" }, cookie: (await login()).cookie }))).toMatch(/NEXT_REDIRECT;(replace|push);\/companies\/w3-new\/jobs;308/);
+    for (const k of ["company", "companyJobs"])
+      for (const slug of ["w3-rejected", "w3-closed-co", "no-such-company", "", "UPPER", "a b", "x'--", "a".repeat(500), "../etc/passwd", "w3-hospital%00", "é", "w3-hospital/../x", "<script>"])
+        expect(await digestOf(render(k, { params: { slug } })), `${k} ${slug.slice(0, 30)}`).toMatch(NOT_FOUND);
   });
-  it("words a visitor's later page (401), a bad cursor (400) and the rate limit (429), and never throws", async () => {
-    expect(await render("company", { params: { slug: "w3-big" }, sp: { after: "abc" } })).toContain("Log in to see more");
+  it("/companies/<slug>/jobs: a visitor gets the first 6 and the sign-in box, and a later page asks them to log in, never a job past the first 6", async () => {
+    const v = await render("companyJobs", { params: { slug: "w3-big" } });
+    expect(cards(v)).toBe(6);
+    expect(v).toContain("data-sign-in-for-more");
+    expect(v).toContain("/login?next=%2Fcompanies%2Fw3-big%2Fjobs");
+    expect(v).not.toMatch(/See all|aria-label="Pagination"/);
     const { cookie } = await login();
-    for (const after of ["garbage", "a".repeat(250), "../x"]) {
-      const h = await render("company", { params: { slug: "w3-big" }, sp: { after }, cookie });
+    const next = /href="\/companies\/w3-big\/jobs\?after=([^"&]+)/.exec(await render("companyJobs", { params: { slug: "w3-big" }, cookie }))![1]!;
+    const later = await render("companyJobs", { params: { slug: "w3-big" }, sp: { after: decodeURIComponent(next) } });
+    expect(later).toContain("Log in to see more");
+    expect(cards(later)).toBe(0);
+  });
+  it("security: a hostile after (malformed, long, another company's cursor) is refused or stays inside the company, and never throws", async () => {
+    const { cookie } = await login();
+    for (const after of ["garbage", "a".repeat(250), "a".repeat(5000), "../x", "' or 1=1 --", "%00"]) {
+      const h = await render("companyJobs", { params: { slug: "w3-big" }, sp: { after }, cookie });
       expect(h, after.slice(0, 10)).toMatch(/We could not use that company page|Log in to see more|class="mx-auto max-w-page/);
-      expect(h).not.toContain("garbage</");
+      expect(h).not.toMatch(/garbage<\/|or 1=1/);
     }
-    expect(await render("company", { params: { slug: "w3-big" }, sp: { after: "garbage" }, cookie })).toContain("We could not use that company page");
-    const ip = freshIp();
-    let h = "";
-    for (let i = 0; i < 62; i++) h = await render("company", { params: { slug: "w3-empty" }, ip }); // one gated read a render; a visitor's limit is 60 a minute
-    expect(h).toContain("Too many requests");
+    expect(await render("companyJobs", { params: { slug: "w3-big" }, sp: { after: "garbage" }, cookie })).toContain("We could not use that company page");
+    const theirs = /href="\/companies\/w3-big\/jobs\?after=([^"&]+)/.exec(await render("companyJobs", { params: { slug: "w3-big" }, cookie }))![1]!;
+    const h = await render("companyJobs", { params: { slug: "w3-hospital" }, sp: { after: decodeURIComponent(theirs) }, cookie });
+    expect(h).not.toContain("W3 Big"); // the cursor only positions inside this company's own jobs
+    expect(h).toMatch(/We could not use that company page|class="mx-auto max-w-page/);
+    expect(cards(await render("company", { params: { slug: "w3-big" }, cookie }))).toBe(6); // the cached page has no searchParams at all
+  });
+  // FX1's proof moved here from home-page.test.ts (the cached home page counts nothing): one request is generateMetadata and the page, two gated reads on
+  // one headers object, and it counts once (lib/data.ts countOnce), so a visitor's 60 a minute is reached on the 61st request, not the 31st.
+  it("the rate limit (429) is a wait notice, and each request counts once in the read limit", async () => {
+    const ip = freshIp(), { max } = VISITOR_READ_RATES[0]!;
+    const request = () => as(undefined, async () => {
+      const props = { params: Promise.resolve({ slug: "w3-empty" }), searchParams: Promise.resolve({}) };
+      await P.companyJobs!.meta(props);
+      return renderToStaticMarkup(await P.companyJobs!.page(props));
+    }, ip);
+    for (let i = 0; i < max - 1; i++) await request();
+    expect(await request()).not.toContain("Too many requests");
+    expect(await request()).toContain("Too many requests");
   });
   it("sets a title and description inside the SEO limits, a canonical address, and noindex on a later page", async () => {
     const m = await metaOf("company", { params: { slug: "w3-hospital" } });
@@ -254,6 +291,22 @@ describe("P9: /companies/<slug>", () => {
     expect(m.alternates!.canonical).toBe(`${BASE}/companies/w3-hospital`);
     expect(m.robots!.index).toBe(false); // the site-wide noindex holds until the SEO slice flips it
     expect((await metaOf("company", { params: { slug: "nope" } })).title).toBe("Company not found");
+    expect((await metaOf("company", { params: { slug: "w3-old" } })).title).toBe("Company not found");
+  });
+  it("/companies/<slug>/jobs is noindex on its own (not only through the site-wide switch) and is not in the sitemap", async () => {
+    process.env.SITE_INDEXABLE = "1"; // the site switched to indexable: the company page is indexed, its jobs route still not
+    try {
+      expect((await metaOf("company", { params: { slug: "w3-hospital" } })).robots).toMatchObject({ index: true });
+      const m = (await metaOf("companyJobs", { params: { slug: "w3-hospital" } })) as { robots?: { index?: boolean; follow?: boolean }; alternates?: { canonical?: string } };
+      expect(m.robots).toMatchObject({ index: false, follow: false });
+      expect(m.alternates?.canonical).toBeUndefined(); // a noindex page names no canonical (lib/seo.ts pageMetadata); the cached page keeps its own
+    } finally { delete process.env.SITE_INDEXABLE; }
+    expect(((await metaOf("companyJobs", { params: { slug: "nope" } })) as { robots?: object }).robots).toMatchObject({ index: false });
+    const sitemapFile: string = "../../../apps/candidate/app/sitemap"; // in a variable: its "next" types would make NODE_ENV required on every ProcessEnv of this package
+    const sitemap = ((await import(sitemapFile)) as { default: (p: { id: Promise<string> }) => Promise<{ url: string }[]> }).default;
+    const urls = (await Promise.all(["companies-0", "pages-0"].map((id) => sitemap({ id: Promise.resolve(id) })))).flat().map((e) => e.url);
+    expect(urls).toContain(`${BASE}/companies/w3-big`);
+    expect(urls.filter((u) => u.includes("/companies/") && u.endsWith("/jobs"))).toEqual([]);
   });
   it("reports a company through the real route: once, then 'already reported'; a visitor cannot", async () => {
     const { cookie } = await login();
@@ -466,7 +519,7 @@ describe("P10: /help, /help/<slug>, legal pages, /report", () => {
   });
   it("a forged or unknown session cookie is only a visitor on every page", async () => {
     const forged = "candidate.session_token=forged.value; better-auth.session_token=abc";
-    for (const [k, params] of [["company", { slug: "w3-big" }], ["guides", {}], ["help", {}], ["privacy", {}]] as const) {
+    for (const [k, params] of [["companyJobs", { slug: "w3-big" }], ["guides", {}], ["help", {}], ["privacy", {}]] as const) {
       const h = await render(k, { params, cookie: forged });
       expect(h, k).toContain("data-join");
       expect(h).not.toContain("Report this company");
@@ -491,6 +544,7 @@ describe("performance: statements and time of each page's reads", () => {
   it("each page stays inside its budget (visitor, warm)", async () => {
     const cases: [string, () => Promise<unknown>, number][] = [
       ["company", () => render("company", { params: { slug: "w3-hospital" } }), BUDGET.company],
+      ["companyJobs", () => render("companyJobs", { params: { slug: "w3-hospital" } }), BUDGET.companyJobs],
       ["home", () => render("home"), BUDGET.home],
       ["occupation", async () => render("occupation", { params: { slug: (await import("../../../apps/candidate/lib/occupations")).occupationSlug("2231")! } }), BUDGET.occupation],
       ["guides", () => render("guides"), BUDGET.guides],
@@ -513,14 +567,16 @@ describe("performance: statements and time of each page's reads", () => {
     console.log("W3 page budgets:", line.join("; "));
   });
   it("the company page's own reads stay inside the read's page budget (company 500 pages, content.perf.ts): a page is one company read", async () => {
-    const [, statements] = await counted(() => render("company", { params: { slug: "w3-big" } }));
-    expect(statements).toBeLessThanOrEqual(BUDGET.companyDb);
+    for (const k of ["company", "companyJobs"]) {
+      const [, statements] = await counted(() => render(k, { params: { slug: "w3-big" } }));
+      expect(statements, k).toBeLessThanOrEqual(BUDGET.companyDb);
+    }
   });
 });
 
-describe("Stage 3 step 5: the cached pages (legal, guides, help, occupation, home) are the same for every visitor and read nothing of the request", () => {
+describe("Stage 3 step 5: the cached pages (legal, guides, help, occupation, company, home) are the same for every visitor and read nothing of the request", () => {
   const CACHED: [string, Record<string, string>?][] = [["privacy"], ["terms"], ["cookies"], ["acceptable"], ["retention"], ["guides"], ["guide", { slug: "w3-guide-a" }], ["help"], ["helpPage", { slug: "who-needs-a-permit" }],
-    ["home"], // CP1: the home page
+    ["company", { slug: "w3-big" }], ["home"], // CP1 (#308): a company with 25 live jobs, and the home page
     ["occupation", { slug: "nurses" }]]; // step 6: an occupation with live jobs (2231), checked below (keep it last)
   it("security: a candidate, portal, staff, forged and no cookie, and no request at all, give byte-equal HTML with no personal data", async () => {
     const { occupationSlug } = await import("../../../apps/candidate/lib/occupations");
@@ -528,6 +584,8 @@ describe("Stage 3 step 5: the cached pages (legal, guides, help, occupation, hom
     const { cookie, email } = await login();
     for (const [, p] of await su.query<{ id: string }>("select id::text from job where occupation_code = '2231' and status = 'live' limit 2").then((r) => r.rows.entries()))
       expect((await write(SAVED, cookie, { jobId: p.id })).status).toBe(200); // a candidate with saved jobs: the cached page still shows no mark
+    for (const { id } of (await su.query<{ id: string }>("select j.id::text from job j join organisation o on o.id = j.organisation_id where o.slug = 'w3-big' and j.status = 'live' limit 2")).rows)
+      expect((await write(SAVED, cookie, { jobId: id })).status).toBe(200); // and on the company page (the newest are among its first 6 or not, either way no mark)
     expect(cards(await render("occupation", { params: CACHED.at(-1)![1] }))).toBeGreaterThan(0);
     for (const [k, params] of CACHED) {
       const visitor = await render(k, { params });
@@ -540,13 +598,21 @@ describe("Stage 3 step 5: the cached pages (legal, guides, help, occupation, hom
       expect(visitor, k).toContain("data-out-only"); // the Join band or the sign-in controls, hidden by the hint switch for a candidate
     }
   });
+  it("CP1: /companies/<slug>/jobs stays per request (it reads the cursor and the reader), the cached company page reads no searchParams", async () => {
+    const m = (await import(PAGES.companyJobs!)) as { revalidate?: number; generateStaticParams?: unknown };
+    expect(m.revalidate).toBeUndefined();
+    expect(m.generateStaticParams).toBeUndefined();
+    const trap = { params: Promise.resolve({ slug: "w3-big" }), get searchParams(): Promise<Sp> { throw new Error("searchParams read by a cached page"); } };
+    expect(renderToStaticMarkup(await as(undefined, () => P.company!.page(trap)))).toContain("See all 25 jobs");
+    await as(undefined, () => P.company!.meta(trap));
+  });
   it("each page module says how long it is kept, and a [slug] page renders nothing at build", async () => {
-    const LIFETIME: Record<string, number> = { privacy: 86400, terms: 86400, cookies: 86400, acceptable: 86400, retention: 86400, guides: 3600, guide: 3600, help: 3600, helpPage: 3600, occupation: 300, home: 300 };
+    const LIFETIME: Record<string, number> = { privacy: 86400, terms: 86400, cookies: 86400, acceptable: 86400, retention: 86400, guides: 3600, guide: 3600, help: 3600, helpPage: 3600, occupation: 300, company: 300, home: 300 };
     for (const [k] of CACHED) {
       const m = (await import(PAGES[k]!)) as { revalidate?: number; dynamic?: string; generateStaticParams?: () => Promise<unknown[]> };
       expect(m.revalidate, k).toBe(LIFETIME[k]);
       expect(m.dynamic, k).toBeUndefined(); // "force-dynamic" would undo the cache; the request-free render above is the guard
-      if (k === "guide" || k === "helpPage" || k === "occupation") expect(await m.generateStaticParams!(), k).toEqual([]);
+      if (k === "guide" || k === "helpPage" || k === "occupation" || k === "company") expect(await m.generateStaticParams!(), k).toEqual([]);
     }
   });
   it("a failed read throws (a regeneration keeps the last good copy), never a cached failure notice", async () => {
@@ -557,8 +623,9 @@ describe("Stage 3 step 5: the cached pages (legal, guides, help, occupation, hom
     } finally { pg.Pool.prototype.query = q; }
   });
   // measured 27 Nov 2026: 1 or 2 statements a content page, 4 the occupation page (its read, the jobs, the count, the text); the gated render was 6
-  // CP1, measured 30 Nov 2026: the home page 5 (home-page.test.ts measured 17 for the per-request home on 23 Nov)
-  const REGEN: Record<string, number> = { occupation: 4, home: 5 };
+  // CP1, measured 30 Nov 2026: the company page 7 (getCompanyPage: the company, then its names, permits, jobs, cut-off month and pay deals), the home page 5 (home-page.test.ts
+  // measured 17 for the per-request home on 23 Nov)
+  const REGEN: Record<string, number> = { occupation: 4, company: 7, home: 5 };
   it("performance: at most 3 statements a regeneration (the occupation page 4), none of them a session lookup or a read-limit count", async () => {
     const sql: string[] = [];
     const q = pg.Client.prototype.query;
