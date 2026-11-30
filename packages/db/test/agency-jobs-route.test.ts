@@ -10,6 +10,11 @@ import { createTestDb, urlFor, type TestDb } from "./db";
 import { loadSpec, replyProblems } from "./openapi";
 import { portalAnswers, seedSignupTerms } from "./better-auth-helper";
 import { fixtures } from "./fixtures";
+import { clearing } from "./clearing-harness";
+// CP1: next/server's after() and next/cache's revalidatePath are recorded (clearing-harness.ts); the call is on only inside the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 const BUDGET = { list: 4, press: 5, listMs: 25, pressMs: 25 };
 vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
@@ -238,5 +243,33 @@ describe("I don't recognise this", () => {
     let k = 0;
     await su.query("delete from portal_rate_limit");
     expect(await median(() => press(owner.cookie, { jobId: ids[k++] }))).toBeLessThan(BUDGET.pressMs);
+  });
+});
+
+describe("CP1: a not-recognised press that hides a job clears the candidate site's cached job pages (#91: hidden at once)", () => {
+  const c = clearing(state);
+  const status = async (id: string) => (await su.query("select status from job where id=$1", [id])).rows[0].status;
+  it("a press that hides a live job sends one signed call with JOB_PATHS; one on a job under review and refused presses send none", async () => {
+    await c.reset();
+    const id = await job(), review = await job({ status: "under_review" });
+    expect((await press(viewer.cookie, { jobId: id })).status).toBe(403);
+    expect((await press(undefined, { jobId: id })).status).toBe(401);
+    expect((await press(owner.cookie, { jobId: id }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await press(other.cookie, { jobId: id })).status).toBe(404);
+    expect((await press(owner.cookie, { jobId: review })).json).toEqual({ ok: true, hidden: false });
+    expect(await c.flush()).toEqual([]);
+    expect((await press(owner.cookie, { jobId: id })).json).toEqual({ ok: true, hidden: true });
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(1);
+  });
+  it("a failing candidate site leaves the job hidden", async () => {
+    const id = await job();
+    const r = await c.failingSite(() => press(owner.cookie, { jobId: id }));
+    expect(r.json).toEqual({ ok: true, hidden: true });
+    expect(await status(id)).toBe("hidden");
+  });
+  it("budget: a press's statements are unchanged with the call on", async () => {
+    const a = await job(), b = await job();
+    expect(await c.sameStatements(() => press(owner.cookie, { jobId: a }), () => press(owner.cookie, { jobId: b }))).toBeLessThanOrEqual(BUDGET.press);
   });
 });

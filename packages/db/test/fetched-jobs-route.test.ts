@@ -7,6 +7,11 @@ import { createTestDb, type TestDb } from "./db";
 import { fixtures } from "./fixtures";
 import { loadSpec, replyProblems } from "./openapi";
 import { counted, median, ROLE_NAMES, staffHarness, type Route } from "./staff-routes-harness";
+import { clearing } from "./clearing-harness";
+// CP1: next/server's after() and next/cache's revalidatePath are recorded (clearing-harness.ts); the call is on only inside the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
 
@@ -239,5 +244,36 @@ describe("performance", () => {
     expect(await median(() => call("jr1"))).toBeLessThan(BUDGET.listMs);
     expect(await median((i) => ok(act("jr1", "claim", { itemId: items[1 + i]!.item })))).toBeLessThan(BUDGET.claimMs);
     expect(await median((i) => ok(act("jr1", "approve", { itemId: items[1 + i]!.item, occupationCode: "2134", contractConfirmed: true })))).toBeLessThan(BUDGET.approveMs);
+  });
+});
+
+describe("CP1: an approve clears the candidate site's cached job pages", () => {
+  const c = clearing(state);
+  const approve = (item: string) => act("jr1", "approve", { itemId: item, occupationCode: "2134", contractConfirmed: true });
+  const claimed = async () => { const q = await queued(); await ok(act("jr1", "claim", { itemId: q.item })); return q; };
+  it("an approve sends one signed call with JOB_PATHS; a refused approve and a reject (a job in review was never public) send none", async () => {
+    await c.reset();
+    const q = await claimed();
+    await no(act("jr2", "approve", { itemId: q.item, occupationCode: "2134", contractConfirmed: true }), 409, "not_claimer");
+    await no(act("only_administrator", "approve", { itemId: q.item, occupationCode: "2134", contractConfirmed: true }), 403, "not_reviewer");
+    await no(call(null, { action: "approve", itemId: q.item, occupationCode: "2134", contractConfirmed: true }), 401, "no_session");
+    await no(call("jr1", { action: "approve", itemId: q.item, occupationCode: "2134", contractConfirmed: true }, { origin: "https://evil.example" }), 403, "bad_origin");
+    expect(await c.flush()).toEqual([]);
+    await ok(approve(q.item));
+    expect(await c.flush()).toEqual(c.JOBS);
+    const r = await claimed();
+    await ok(act("jr1", "reject", { itemId: r.item, reason: "duplicate" }));
+    expect(await c.flush()).toEqual([]);
+    expect(c.calls).toBe(1);
+  });
+  it("a failing candidate site leaves the job live", async () => {
+    await c.reset();
+    const q = await claimed();
+    await c.failingSite(() => ok(approve(q.item)));
+    expect(await jobRow(q.job)).toMatchObject({ status: "live" });
+  });
+  it("budget: an approve's statements are unchanged with the call on", async () => {
+    const a = await claimed(), b = await claimed();
+    expect(await c.sameStatements(() => ok(approve(a.item)), () => ok(approve(b.item)))).toBeLessThanOrEqual(BUDGET.approve);
   });
 });

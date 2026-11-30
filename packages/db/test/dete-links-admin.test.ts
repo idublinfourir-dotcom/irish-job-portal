@@ -6,6 +6,11 @@ import { permitsLast5Years } from "../src/dete";
 import { createTestDb, type TestDb } from "./db";
 import { loadSpec, replyProblems } from "./openapi";
 import { counted, median, oneOfEachRole, ROLE_NAMES, staffHarness, type Route } from "./staff-routes-harness";
+import { clearing } from "./clearing-harness";
+// CP1: next/server's after() and next/cache's revalidatePath are recorded (clearing-harness.ts); the call is on only inside the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 // Measured on 19 November 2026: GET 6 statements (requireStaff 2, role check 1, three reads), median 166 ms at real size (nearly all of it the matcher);
 // POST link and unlink 3 statements each (requireStaff 2, the function 1), median 5 ms. Time budgets about 2.5 and 12 times the measure.
@@ -191,5 +196,42 @@ describe("docs and budgets", () => {
     expect(getMs).toBeLessThan(BUDGET.getMs);
     expect(Math.max(ls, us)).toBeLessThanOrEqual(BUDGET.postStatements);
     expect(postMs).toBeLessThan(BUDGET.postMs);
+  });
+});
+
+describe("CP1: a DETE link and unlink clear the candidate site's cached job pages (the permit history every open job shows)", () => {
+  const c = clearing(state);
+  let k = 0;
+  /** A company and a DETE name of its own with permits, not linked yet. */
+  const fresh = async () => {
+    const name = `Fake Clearing Robotics ${++k} Limited`;
+    const id = await org(`Fake Clearing Robotics ${k}`);
+    await q("insert into dete_permit_count(dete_name, year, permits) values ($1, 2024, 9)", [name]);
+    return { id, name };
+  };
+  it("a link and an unlink send one signed call each with JOB_PATHS; a reject and refused calls send none", async () => {
+    await c.reset();
+    const a = await fresh(), b = await fresh();
+    await h.no(post("only_content_editor", { action: "link", deteName: a.name, organisationId: a.id }), 403, "not_dete_link_staff");
+    await h.no(post(null, { action: "link", deteName: a.name, organisationId: a.id }), 401, "no_session");
+    await h.no(post("only_account_reviewer", { action: "link", deteName: a.name, organisationId: a.id }, { origin: "https://evil.example" }), 403, "bad_origin");
+    await h.no(post("only_account_reviewer", { action: "unlink", deteName: a.name }), 409, "not_linked");
+    await h.ok(post("only_account_reviewer", { action: "reject", deteName: b.name, organisationId: b.id }));
+    expect(await c.flush()).toEqual([]);
+    await h.ok(post("only_account_reviewer", { action: "link", deteName: a.name, organisationId: a.id }));
+    expect(await c.flush()).toEqual(c.JOBS);
+    await h.ok(post("only_account_reviewer", { action: "unlink", deteName: a.name }));
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(2);
+  });
+  it("a failing candidate site leaves the link and its label in place", async () => {
+    const a = await fresh();
+    await c.failingSite(() => h.ok(post("only_account_reviewer", { action: "link", deteName: a.name, organisationId: a.id })));
+    expect(await label(a.id)).toEqual({ permit_history: "has_history", sponsor_sort: 9 });
+  });
+  it("budget: a link's statements are unchanged with the call on", async () => {
+    const a = await fresh(), b = await fresh();
+    expect(await c.sameStatements(() => h.ok(post("only_account_reviewer", { action: "link", deteName: a.name, organisationId: a.id })),
+      () => h.ok(post("only_account_reviewer", { action: "link", deteName: b.name, organisationId: b.id })))).toBeLessThanOrEqual(BUDGET.postStatements);
   });
 });

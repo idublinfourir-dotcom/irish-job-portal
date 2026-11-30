@@ -9,6 +9,11 @@ import { fixtures } from "./fixtures";
 import { memoryStore, setFileStore, type MemoryStore } from "../src/file-store";
 import { EXE, JPEG, PDF, PNG, WEBP } from "../src/file-fixture";
 import { loadSpec, replyProblems } from "./openapi";
+import { clearing } from "./clearing-harness";
+// CP1: next/server's after() and next/cache's revalidatePath are recorded (clearing-harness.ts); the call is on only inside the CP1 block.
+const { state } = vi.hoisted(() => ({ state: { after: [] as (() => unknown)[], cleared: [] as [string, string | undefined][] } }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: unknown) => { if (typeof fn === "function") state.after.push(fn as () => unknown); } }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string, t?: string) => { state.cleared.push([p, t]); } }));
 
 // Statements counted on every pg.Client.query call, measured on 18 November 2026: the edit 5 and the close 5 (requirePortal 3, the rate count, the function),
 // the logo 6 (requirePortal 3, the rate count, the owner check, the function). Medians of 9 warm calls: edit 2.1 ms, logo 2.6 ms, close 3.5 ms (a small company;
@@ -476,5 +481,39 @@ describe("performance: statements per call and median time", () => {
     const cs = await Promise.all(Array.from({ length: 9 }, () => company()));
     await run("close", (i) => call(R.close, "POST", cs[i]!.owner, { confirmName: cs[i]!.name }));
     process.stdout.write(`company-profile perf: ${lines.join("; ")}\n`);
+  });
+});
+
+describe("CP1: a profile edit and a company close clear the candidate site's cached job pages (the company page shows the profile; the close closes its jobs)", () => {
+  const c = clearing(state);
+  it("an edit and a close send one signed call each with JOB_PATHS; refused ones send none", async () => {
+    await c.reset();
+    const co = await company();
+    for (const who of [co.recruiter, co.viewer, {}]) expect((await call(R.profile, "POST", who, profile)).status).not.toBe(200);
+    expect((await call(R.profile, "POST", co.owner, profile, { origin: "https://evil.example.test" })).code).toBe("BAD_ORIGIN");
+    expect((await call(R.close, "POST", co.owner, { confirmName: "Fake Widgets" })).code).toBe("NAME_MISMATCH");
+    expect((await call(R.close, "POST", co.viewer, { confirmName: co.name })).code).toBe("NOT_OWNER");
+    expect(await c.flush()).toEqual([]);
+    expect((await call(R.profile, "POST", co.owner, profile)).status).toBe(200);
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect((await call(R.close, "POST", co.owner, { confirmName: co.name })).status).toBe(200);
+    expect(await c.flush()).toEqual(c.JOBS);
+    expect(c.calls).toBe(2);
+  });
+  it("a failing candidate site leaves the edit saved and the company and its job closed", async () => {
+    const co = await company();
+    const j = await job(co.org, "live");
+    await c.failingSite(async () => expect((await call(R.profile, "POST", co.owner, profile)).status).toBe(200));
+    expect((await orgRow(co.org)).county).toBe("Cork");
+    await c.failingSite(async () => expect((await call(R.close, "POST", co.owner, { confirmName: co.name })).status).toBe(200));
+    expect((await orgRow(co.org)).status).toBe("closed");
+    expect((await one("select status from job where id = $1", [j])).status).toBe("closed");
+  });
+  it("budget: an edit's and a close's statements are unchanged with the call on", async () => {
+    const a = await company(), b = await company();
+    expect(await c.sameStatements(async () => expect((await call(R.profile, "POST", a.owner, profile)).status).toBe(200),
+      async () => expect((await call(R.profile, "POST", b.owner, profile)).status).toBe(200))).toBeLessThanOrEqual(BUDGET.edit.statements);
+    expect(await c.sameStatements(async () => expect((await call(R.close, "POST", a.owner, { confirmName: a.name })).status).toBe(200),
+      async () => expect((await call(R.close, "POST", b.owner, { confirmName: b.name })).status).toBe(200))).toBeLessThanOrEqual(BUDGET.close.statements);
   });
 });
