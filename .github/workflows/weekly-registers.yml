@@ -1,8 +1,10 @@
 name: Weekly registers
 
 # Loads the CRO company register and the WRC licensed agency list into the live database (step 8 slice 8.2b).
-# Secrets (the two existing ones, no new secret): FETCHER_DATABASE_URL (app_fetcher, CRO step only) and
-# ADMIN_DATABASE_URL (app_admin, WRC and DETE watch steps only). The DETE watch step (step 15 D5) opens staff review items when DETE pages change.
+# Secrets (no new secret): FETCHER_DATABASE_URL (app_fetcher, CRO step only), ADMIN_DATABASE_URL (app_admin, WRC and DETE watch steps only), and
+# for the orphan sweep step only BACKUP_DATABASE_URL (app_backup, read only) with the files key FILES_S3_KEY_ID and FILES_S3_SECRET (list and delete
+# in the files bucket only; checked 30 Nov 2026: list allowed there, refused on the backups bucket). The DETE watch step (step 15 D5) opens staff
+# review items when DETE pages change.
 on:
   schedule:
     - cron: "23 3 * * 0" # weekly, Sunday 03:23 UTC; GitHub may start it late
@@ -58,3 +60,15 @@ jobs:
         run: |
           export DATABASE_CA_CERT="$(cat packages/fetcher/data/supabase-ca.crt)"
           node packages/db/src/dete-watch-cli.ts
+      # OPS-3: removes stored files no row names any more (older than 24 hours; counts only; red on any failure or over 200 orphans).
+      - name: Sweep orphan files
+        if: ${{ !cancelled() }}
+        env:
+          SWEEP_BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          FILES_S3_KEY_ID: ${{ secrets.FILES_S3_KEY_ID }}
+          FILES_S3_SECRET: ${{ secrets.FILES_S3_SECRET }}
+          FILES_S3_BUCKET: irish-job-portal-files
+          FILES_S3_REGION: eu-west-1
+        run: |
+          export DATABASE_CA_CERT="$(cat packages/fetcher/data/supabase-ca.crt)"
+          node packages/db/src/retention-cli.ts sweep
