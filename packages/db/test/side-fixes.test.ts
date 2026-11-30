@@ -370,21 +370,30 @@ describe("F5 role timeouts", () => {
 
 // ---- Performance: each new trigger does one primary-key lookup. EXPLAIN (ANALYZE, BUFFERS) of one insert, rolled back.
 describe("performance of the new triggers", () => {
-  async function explain(role, sql, args, trigger) {
+  // 30 Nov 2026, CI flake (run 46006654834: 304 pages against 60). Mechanism, reproduced locally: an ANALYZE or VACUUM of `job` between the warm-up and
+  // the measured pass (what autovacuum does on its own, a minute after the fixtures fill the tables) invalidates the trigger's cached plan, so that one
+  // execution re-reads the catalogs: 14 pages became 300 (analyze job), 136 (vacuum job). It costs the first statement after the invalidation only.
+  // So the statement is measured three times and the smallest count is kept: the pages of the insert and its trigger once nothing is rebuilt. A real
+  // regression (a scan instead of a primary-key lookup) shows in all three, so the budget still fails for it. `between` is for the test of this rule.
+  async function explain(role, sql, args, trigger, between = async () => {}) {
     const c = await db.pool(role).connect();
     try {
       await c.query("begin");
       await c.query(sql, args); // warm the catalog caches first, so the pages counted are the statement's own
       await c.query("rollback");
-      await c.query("begin");
-      const plan = (await c.query(`explain (analyze, buffers, format json) ${sql}`, args)).rows[0]["QUERY PLAN"][0];
-      if (process.env.SIDE_FIXES_PRINT) console.log(trigger, role, JSON.stringify({ pages: (plan.Plan["Shared Hit Blocks"] ?? 0) + (plan.Plan["Shared Read Blocks"] ?? 0), trigger: plan.Triggers.find((x) => x["Trigger Name"] === trigger) }));
-      const t = plan["Triggers"].find((x) => x["Trigger Name"] === trigger);
-      const root = plan["Plan"];
-      const pages = (root["Shared Hit Blocks"] ?? 0) + (root["Shared Read Blocks"] ?? 0);
-      return { calls: t["Calls"], ms: t["Time"], pages, total: plan["Execution Time"] };
+      await between();
+      let best;
+      for (let i = 0; i < 3; i++) {
+        await c.query("begin");
+        const plan = (await c.query(`explain (analyze, buffers, format json) ${sql}`, args)).rows[0]["QUERY PLAN"][0];
+        await c.query("rollback");
+        const t = plan["Triggers"].find((x) => x["Trigger Name"] === trigger);
+        const root = plan["Plan"];
+        const r = { calls: t["Calls"], ms: t["Time"], pages: (root["Shared Hit Blocks"] ?? 0) + (root["Shared Read Blocks"] ?? 0), total: plan["Execution Time"] };
+        if (!best || r.pages < best.pages) best = r;
+      }
+      return best;
     } finally {
-      await c.query("rollback");
       c.release();
     }
   }
@@ -394,6 +403,11 @@ describe("performance of the new triggers", () => {
   it("job_text insert: one call, one lookup of job by primary key (adds about 5 pages)", async () => {
     const f = await fetchedJob();
     budget(await explain("app_fetcher", "insert into job_text(job_id,advert_text) values($1,'x')", [f], "job_text_guard"));
+  });
+  it("a plan invalidated between the warm-up and the measurement does not count (the CI flake): analyze and vacuum of job, then the budget still holds", async () => {
+    const f = await fetchedJob();
+    const r = await explain("app_fetcher", "insert into job_text(job_id,advert_text) values($1,'x')", [f], "job_text_guard", async () => { await su("analyze job"); await su("vacuum job"); });
+    budget(r);
   });
   it("case_document insert: one call, one lookup of services_case by primary key (adds about 3 pages)", async () => {
     const c = await F.cand(), sc = await caseOf(c, "candidate");

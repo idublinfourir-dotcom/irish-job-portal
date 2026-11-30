@@ -25,10 +25,18 @@ type Db = NodePgDatabase<typeof schema>;
 // One pool per running instance. Dev reloads and repeated imports reuse it.
 const shared = globalThis as typeof globalThis & { __portalPool?: pg.Pool; __portalDb?: Db };
 
+// PF1 (30 Nov 2026): on Vercel the pool must reach Supavisor in transaction mode (port 6543). Session mode (5432) holds one of 15 slots per login
+// for as long as a client is open, and two bursts on 29 Nov ran the candidate site out of them. A log line, never a refusal: the rollback is 5432.
+export function sessionPoolerWarning(url: string, env: Record<string, string | undefined> = process.env): string | null {
+  return env.VERCEL && /\.pooler\.supabase\.com:5432\//.test(url) ? "DATABASE_URL reaches the session-mode pooler (port 5432); on Vercel use 6543 (PF1)" : null;
+}
+
 export function getPool(): pg.Pool {
   if (shared.__portalPool) return shared.__portalPool;
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
+  const warning = sessionPoolerWarning(connectionString);
+  if (warning) console.error(warning);
   const pool = new pg.Pool({
     connectionString,
     // Small because many instances can share one pooler.

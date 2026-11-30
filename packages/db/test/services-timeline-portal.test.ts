@@ -85,4 +85,19 @@ describe("GET /api/portal/cases/[id]/timeline", () => {
     expect(statements).toBeLessThanOrEqual(BUDGET.statements);
     expect(ms).toBeLessThanOrEqual(BUDGET.medianMs);
   });
+
+  // F1 (30 Nov 2026): the SEC-6 read limit of the portal side (read:portal:<id>:60000 in portal_rate_limit, 300 a minute). The row is seeded at the
+  // limit (last_request holds the window's end), so one more read is the 301st.
+  it("over the read limit: 429 TOO_MANY_REQUESTS from the portal's own table; another login still reads; the candidate table is not written", async () => {
+    const org = await F.org(), full = await login(), fine = await login();
+    for (const u of [full, fine]) await F.member(org, u.id, { role: "recruiter" });
+    const k = (await su.query("insert into consent_record(portal_user_id, consent_text_id) values ($1, $2) returning id", [full.id, await F.text("services_request")])).rows[0].id;
+    const c = String((await su.query("insert into services_case(portal_user_id, organisation_id, consent_record_id, dedupe_key) values ($1, $2, $3, $4) returning id", [full.id, org, k, `k${Date.now()}x`])).rows[0].id);
+    const key = (id: string) => `read:portal:${id}:60000`;
+    await su.query("insert into portal_rate_limit(id, key, count, last_request) values (gen_random_uuid()::text, $1, 300, $2)", [key(full.id), Date.now() + 60_000]);
+    expect(await get(TL, full.cookie, c)).toEqual({ status: 429, json: { code: "TOO_MANY_REQUESTS" } });
+    expect((await su.query("select count from portal_rate_limit where key = $1", [key(full.id)])).rows[0].count).toBe(301);
+    expect((await get(TL, fine.cookie, c)).status).toBe(200);
+    expect((await su.query("select count(*)::int as n from candidate_rate_limit where key like $1", [`read:%:${full.id}:%`])).rows[0].n).toBe(0);
+  });
 });

@@ -4,7 +4,7 @@
 import pg from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VISITOR_JOBS } from "../src/public-read";
+import { VISITOR_JOBS, VISITOR_READ_RATES } from "../src/public-read";
 import { COUNTIES as DB_COUNTIES } from "../src/search";
 import { answers, seedSignupTerms } from "./better-auth-helper";
 import { createTestDb, urlFor, type TestDb } from "./db";
@@ -143,13 +143,17 @@ describe("home page output", () => {
     expect(m.alternates?.canonical).toBe(`${BASE}/`); // a sector tab (?sector=) is this same address
   });
   it("the county list of the search form is the job list's own", () => expect([...C.COUNTIES]).toEqual([...DB_COUNTIES]));
-  it("shows a wait notice, not an error page, when the read limit is reached", async () => {
-    const ip = freshIp();
-    let h = "";
-    for (let i = 0; i < 14; i++) h = await as(undefined, () => page(), ip);
+  // F1 (30 Nov 2026): a render counts once in the read limit (lib/data.ts countOnce), so the limit is reached on the render after `max`, not after
+  // max / 6 (the old 14 relied on React cache being a pass-through in vitest, which counted each of the page's 6 reads).
+  it("shows a wait notice, not an error page, when the read limit is reached, and each render counts once", async () => {
+    const ip = freshIp(), { max } = VISITOR_READ_RATES[0]!;
+    for (let i = 0; i < max - 1; i++) await as(undefined, () => page(), ip);
+    const last = await as(undefined, () => page(), ip);
+    expect(last).not.toContain("Please try again in");
+    const h = await as(undefined, () => page(), ip);
     expect(h).toContain("Please try again in");
     expect(h).toContain("<h1");
-  });
+  }, 30_000); // 61 real renders: 1.75 s alone on 30 Nov, so the default 5 s would be close on a loaded runner
 });
 
 describe("home page performance", () => {

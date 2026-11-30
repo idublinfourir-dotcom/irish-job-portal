@@ -7,8 +7,8 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import {
-  dataRequestGet, checkerRead, companiesRead, closedJobRead, companyRead, countJobView, gatedRead, readGate, uncounted, getPool, getRules, guideRead, guidesRead, helpListRead, helpRead, jobRead, jobsRead, legalRead, minimumsRead, occupationRead, occupationsRead,
-  permitNoticeRead, registrationBodiesRead, sectorsRead, similarRead, sitemapIds, sitemapIndexXml, sitemapPart, updatesRead, type Gate, type ReadResult, type SitemapEntry, type Work,
+  dataRequestGet, checkerRead, companiesRead, closedJobRead, companyRead, candidateReadLimits, clientAddress, countJobView, countRates, gatedRead, readLimits, retryAfter, uncounted, getPool, getRules, guideRead, guidesRead, helpListRead, helpRead, jobRead, jobsRead, legalRead, minimumsRead, occupationRead, occupationsRead,
+  permitNoticeRead, registrationBodiesRead, sectorsRead, sharedReadCount, similarRead, sitemapIds, sitemapIndexXml, sitemapPart, updatesRead, type Gate, type Limit, type ReadResult, type SitemapEntry, type Work,
 } from "@portal/db";
 import { candidateSettings, googleSettings, sessionOnce } from "@portal/auth";
 import { standingLine } from "@portal/rules";
@@ -19,10 +19,24 @@ import { candidateAuth, signedInCandidate } from "./candidate";
 import { cvRead, docsList } from "./files";
 
 type Query = ConstructorParameters<typeof URLSearchParams>[0];
-// PERF-3: one session lookup and one read-limit count per request, whatever the number of reads a render makes (the home page makes 6): React's
-// cache keeps the first gate's answer for the rest of the request. It takes no argument, so nothing of the query (or the RSC header) can make a second count.
-const requestGate = cache(async () => readGate(await headers(), signedInCandidate));
-const sharedGate: Gate = () => requestGate();
+// PERF-3, F1 (30 Nov 2026): one read-limit count per request, whatever the number of reads a render makes (the home page makes 6), public reads
+// (gatedRead) and the candidate's own (mine) together. Kept per request headers object: Next gives every `await headers()` of one request the same
+// object (its request store's sealed headers) and a new one per request; React cache is a pass-through outside a server render (vitest), so it
+// cannot be the key. The answer (a promise) is kept, so every read of a render over the limit sees the same refusal. The session is not part of it
+// (sessionOnce keeps it per request, PERF-6). Keys: candidateReadLimits for a candidate, so the API GETs and a page count under the same ones.
+const counts = new WeakMap<Headers, Promise<number | null>>();
+const countOnce = (h: Headers, limits: Limit[]) => {
+  let c = counts.get(h);
+  if (!c) {
+    const now = Date.now();
+    counts.set(h, (c = countRates("candidate_rate_limit", limits).then((r) => retryAfter(r, now))));
+  }
+  return c;
+};
+const sharedGate: Gate = async (h, login) => {
+  const who = await login(h);
+  return { who, wait: await countOnce(h, readLimits(who, clientAddress(h))) };
+};
 const read = (work: Work, gate: Gate = sharedGate) => async (query?: Query): Promise<ReadResult> => gatedRead(await headers(), new URLSearchParams(query), signedInCandidate, work, gate);
 
 export const readJobs = read(jobsRead);
@@ -56,11 +70,13 @@ export const countView = (jobId: string) => countJobView(getPool(), jobId);
 
 // B4: the signed-in candidate's own reads, through the same route functions the API serves (account.ts, alerts.ts, cases.ts, files.ts), so the
 // session check and the answer are the route's. A refusal comes back as { ok: false, status, code } (401 NO_SESSION for a visitor), never thrown.
-// Writes stay fetch calls to the route handlers.
+// Writes stay fetch calls to the route handlers. F1 (SEC-6): each such read shares the render's one read count (countOnce) instead of counting
+// itself (sharedReadCount); the API GETs still count once per call.
 async function mine(get: (r: Request) => Promise<Response>, query?: Query): Promise<ReadResult> {
   const url = new URL("/", siteOrigin());
   url.search = new URLSearchParams(query).toString();
-  const res = await get(new Request(url, { headers: await headers() }));
+  const h = await headers();
+  const res = await get(sharedReadCount(new Request(url, { headers: h }), async (userId) => (await countOnce(h, candidateReadLimits(userId))) !== null));
   const body: unknown = await res.json().catch(() => null);
   return res.ok ? { ok: true, data: body } : { ok: false, status: res.status, code: (body as { code?: string } | null)?.code ?? "ERROR" };
 }

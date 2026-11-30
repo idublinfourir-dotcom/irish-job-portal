@@ -7,6 +7,7 @@ import { portalAuth, portalOrigin } from "./portal";
 
 export const ACCOUNT_MAX_BODY = 2048; // characters; the only good body is { "confirm": true }
 export const DELETE_RATE = { windowMs: 10 * 60_000, max: 10 }; // delete attempts per login
+export const EXPORT_RATE = { windowMs: 3_600_000, max: 5 }; // exports per login an hour, as the candidate export (30 Nov 2026)
 
 // The live session's token and user id, or the reply: no session 401 NO_SESSION, a blocked or deleted login 403 REFUSED (as requirePortal).
 // `fresh` (C4, the delete and the export): a session not made by a sign-in in the last 10 minutes is 403 REAUTH_REQUIRED.
@@ -30,6 +31,7 @@ async function run(work: () => Promise<unknown>): Promise<Response> {
 /** GET: the login's own data as one file. No Origin check (it changes nothing but one audit row); query parameters are ignored. */
 export async function exportGet(request: Request): Promise<Response> {
   const s = await session(request, true); // C4: a stolen session must not download everything
+  if (!(s instanceof Response) && !(await withinLimit(`export:${s.userId}`, EXPORT_RATE))) return no(429, "TOO_MANY_REQUESTS");
   const res = s instanceof Response ? s : await run(() => portalExport(getPool(), s.token));
   res.headers.set("cache-control", "no-store");
   if (res.ok) res.headers.set("content-disposition", `attachment; filename="${exportFilename(new Date())}"`);
