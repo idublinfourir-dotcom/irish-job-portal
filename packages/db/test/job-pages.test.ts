@@ -2,7 +2,7 @@
 // them (`await Page({ searchParams })` gives the element, rendered to HTML here), through the real data layer (apps/candidate/lib/data.ts), the real
 // routes for every write and the real candidate login. Only Next's request context is stood in (next/headers gives the headers a test sets; server-only
 // is empty); no network. Fake data only.
-// Budget (measured 23 and 24 November 2026, see the printed line): statements and median time of each page render, warm. PERF-7 (27 Nov 2026): round trips waited for one after another, a visitor job page 7 before, 1 after (budget 2: the count, then the reads); a visitor search 1 (budget 3: the count, the reads, the reads chained inside the wave). The visitor search runs one more gated read (the minimums for the Permit rules card: its session lookup, two rate counts and the rules): 6 became 9. PERF-3 (27 Nov 2026): one statement for both windows; in Next one count a render (React cache), here one per read (cache is a pass-through outside a server render).
+// Budget (measured 23 and 24 November 2026, see the printed line): statements and median time of each page render, warm. PERF-7 (27 Nov 2026): round trips waited for one after another, a visitor job page 7 before, 1 after (budget 2: the count, then the reads); a visitor search 1 (budget 3: the count, the reads, the reads chained inside the wave). The visitor search runs one more gated read (the minimums for the Permit rules card: its session lookup, two rate counts and the rules): 6 became 9. PERF-3 (27 Nov 2026): one statement for both windows; one count a render, in Next and here (F1, 30 Nov 2026: kept per request headers, since React cache is a pass-through outside a server render).
 import pg from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -29,7 +29,9 @@ let Search: SearchPage, SearchMeta: (p: { searchParams: Promise<Record<string, s
 let JobP: JobPageFn, JobMeta: (p: { params: Promise<{ job: string }> }) => Promise<Meta>;
 let paths: { jobPath: (j: { id: string; title: string; county: string | null }) => string };
 const ids: Record<string, string> = {};
-const BUDGET = { searchVisitor: 9, searchSignedIn: 12, jobVisitor: 9, jobSignedIn: 23, medianMs: 120, jobVisitorTrips: 2, searchVisitorTrips: 3 }; // SEC-6 (27 Nov 2026): each signed-in read now writes its read count; one count per page render is round 2 work (S3a), then lower these again
+const BUDGET = { searchVisitor: 9, searchSignedIn: 10, jobVisitor: 9, jobSignedIn: 19, medianMs: 120, jobVisitorTrips: 2, searchVisitorTrips: 3 };
+// F1 (30 Nov 2026): one read count per signed-in render (lib/data.ts countOnce, kept per request headers, also here where React cache is a pass-through), so back down to the measured 10 and 19
+// (11 and 20 before SEC-6: the public reads of one render also share the one count here now, as they did in Next)
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -345,7 +347,7 @@ describe("P8: /jobs/[job]", () => {
     const ip = freshIp();
     let h = "";
     const seg = addressOf("c4", "Page Cook c4", "Cork");
-    for (let i = 0; i < 62; i++) h = await jobPage(seg, undefined, ip); // one count a render in Next (PERF-3: React cache shares it); more here, where cache is a pass-through
+    for (let i = 0; i < 62; i++) h = await jobPage(seg, undefined, ip); // one count a render (PERF-3, F1), so the 61st render is over the 60 a minute
     expect(h).toContain("Too many requests");
   });
   it("shows no field a visitor must not see", async () => {

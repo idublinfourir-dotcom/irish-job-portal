@@ -86,10 +86,11 @@ function refusalFor(e: unknown): Refuse | null {
 }
 
 // Counted only once the login passes, so no session, a portal or a staff cookie writes no count; every key is made from the session's id.
-async function run(env: CandidateEnv, headers: Headers, limits: (userId: string) => Limit[], work: (userId: string) => Promise<unknown>, table: RateTable = "candidate_rate_limit"): Promise<Response> {
+const overAny = (table: RateTable, limits: (userId: string) => Limit[]) => async (userId: string) => (await countRates(table, limits(userId))).some((c) => c.count > c.rate.max);
+async function run(env: CandidateEnv, headers: Headers, over: (userId: string) => Promise<boolean>, work: (userId: string) => Promise<unknown>): Promise<Response> {
   const who = await env.login(headers);
   if ("refused" in who) return who.refused === "no_session" ? no(401, "NO_SESSION") : no(403, who.refused === "reauth_required" ? "REAUTH_REQUIRED" : "REFUSED");
-  if ((await countRates(table, limits(who.userId))).some((c) => c.count > c.rate.max)) return no(429, "TOO_MANY_REQUESTS");
+  if (await over(who.userId)) return no(429, "TOO_MANY_REQUESTS");
   try { return Response.json(await work(who.userId)); } catch (e) {
     const r = refusalFor(e);
     if (r) return no(r.status, r.code);
@@ -97,10 +98,19 @@ async function run(env: CandidateEnv, headers: Headers, limits: (userId: string)
   }
 }
 
+// F1 (30 Nov 2026): the Requests a page render builds for its own reads (apps/candidate/lib/data.ts), each with the render's one shared read count
+// (true when over). A WeakMap, not a header, so nothing from outside can mark a request; a request from Next (an API GET) is never in it.
+const pageCounts = new WeakMap<Request, (userId: string) => Promise<boolean>>();
+/** Marks `request` as a page read that shares `over`, the render's one read count, instead of counting its own. Returns the request. */
+export const sharedReadCount = (request: Request, over: (userId: string) => Promise<boolean>) => (pageCounts.set(request, over), request);
+
 /** A GET: needs a session, no Origin. SEC-6: counted per login with the read limit, and `extra` limits (the export's) in the same statement. `side` portal:
- *  the portal's case timeline shares this plumbing, so it counts in the portal's own table (app_portal may not write the candidate's). */
-export const candidateRead = (request: Request, env: CandidateEnv, work: (db: pg.Pool, userId: string, url: URL) => Promise<unknown>, extra?: (userId: string) => Limit[], side: "candidate" | "portal" = "candidate") =>
-  run(env, request.headers, (id) => [...candidateReadLimits(id, side), ...(extra?.(id) ?? [])], (userId) => work(getPool(), userId, new URL(request.url)), `${side}_rate_limit`);
+ *  the portal's case timeline shares this plumbing, so it counts in the portal's own table (app_portal may not write the candidate's). A page read
+ *  (sharedReadCount) with no `extra` uses the render's one count instead. */
+export const candidateRead = (request: Request, env: CandidateEnv, work: (db: pg.Pool, userId: string, url: URL) => Promise<unknown>, extra?: (userId: string) => Limit[], side: "candidate" | "portal" = "candidate") => {
+  const shared = side === "candidate" && !extra ? pageCounts.get(request) : undefined;
+  return run(env, request.headers, shared ?? overAny(`${side}_rate_limit`, (id) => [...candidateReadLimits(id, side), ...(extra?.(id) ?? [])]), (userId) => work(getPool(), userId, new URL(request.url)));
+};
 
 /** A POST, PUT or DELETE: Origin, body cap, JSON, the body check, session, rate limit, then the work. */
 export async function candidateWrite<T>(request: Request, env: CandidateEnv, check: (b: unknown) => T | null, work: (db: pg.Pool, userId: string, body: T) => Promise<unknown>): Promise<Response> {
@@ -112,5 +122,5 @@ export async function candidateWrite<T>(request: Request, env: CandidateEnv, che
   try { parsed = JSON.parse(text); } catch { return no(400, "BAD_REQUEST"); }
   const body = check(parsed);
   if (body === null) return no(400, "BAD_REQUEST");
-  return run(env, request.headers, writeLimits, (userId) => work(getPool(), userId, body));
+  return run(env, request.headers, overAny("candidate_rate_limit", writeLimits), (userId) => work(getPool(), userId, body));
 }

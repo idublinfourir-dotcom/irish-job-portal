@@ -19,8 +19,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), redirec
 vi.mock("next/server", () => ({ connection: async () => {}, after: () => {} }));
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
-const BUDGET = { caseStatements: 15, caseMs: 60, listStatements: 8, listMs: 40 }; // measured 25 Nov 2026: case page 14 statements (5 reads, each with its 2 session statements) and 11 ms; list 7 and 5 ms
-// SEC-6 (27 Nov 2026): each signed-in read now writes its read count; one count per page render is round 2 work (S3a), then lower these again
+const BUDGET = { caseStatements: 13, caseMs: 60, listStatements: 8, listMs: 40 }; // measured 25 Nov 2026: case page 14 statements (5 reads, each with its 2 session statements) and 11 ms; list 7 and 5 ms
+// F1 (30 Nov 2026): one read count per signed-in render (lib/data.ts countOnce, kept per request headers, also here where React cache is a pass-through), so back down to the measured 13 (the
+// timeline's count is the render's one; the list measures 6)
 const secret = "trial-only-secret-trial-only-secret-32", BASE = "http://localhost:3000";
 let db: TestDb, su: pg.Pool, AUTH: (r: Request) => Promise<Response>;
 let F: { text(p?: string): Promise<string>; staff(): Promise<string> };
