@@ -150,14 +150,15 @@ describe("metadata", () => {
 
 describe("the slice's own files", () => {
   const own = files(ROOT).filter((f) => /\.(tsx?|css)$/.test(f) && !/\/kit\/|\/api\/|\.test\./.test(f));
-  it("no em or en dash, no innerHTML, no glob import, no analytics, no 'Launch B', no 'Sample', no cookie banner, no page numbers", () => {
+  // #309 (30 Nov 2026): the cookieless Vercel analytics of @portal/ui (SiteAnalytics, the root layout) is allowed; any other analytics still fails.
+  it("no em or en dash, no innerHTML, no glob import, no analytics but SiteAnalytics, no 'Launch B', no 'Sample', no cookie banner, no page numbers", () => {
     expect(own.length).toBeGreaterThan(15);
     for (const f of own) {
       const t = readFileSync(f, "utf8");
       const name = relative(ROOT, f);
       expect(t, `${name} dash`).not.toMatch(/[–—]/);
       expect(t, `${name} html`).not.toMatch(/dangerouslySetInnerHTML|innerHTML|import\.meta\.glob/);
-      expect(t, name).not.toMatch(/gtag|analytics|CookieBanner|Launch B|"Sample"|Page \d/i);
+      expect(t.replace(/\bSiteAnalytics\b/g, ""), name).not.toMatch(/gtag|analytics|CookieBanner|Launch B|"Sample"|Page \d/i);
     }
   });
   it("only the form files are client components, and no client component imports the login package or the data layer", () => {

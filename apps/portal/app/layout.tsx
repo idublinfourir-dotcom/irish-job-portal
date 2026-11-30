@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { headers } from "next/headers";
 import { DM_Sans, Outfit } from "next/font/google";
-import { Motion, PRE_SCRIPT, PortalShell, SITE_NAME, type PortalRole } from "@portal/ui";
+import { Motion, PRE_SCRIPT, PortalShell, SITE_NAME, SiteAnalytics, type PortalRole } from "@portal/ui";
 import { readShell } from "../lib/data";
 import "./globals.css";
 
@@ -42,6 +42,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </main>
         )}
         <Motion />
+        <SiteAnalytics />
       </body>
     </html>
   );
