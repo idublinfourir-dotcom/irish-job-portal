@@ -154,9 +154,13 @@ describe("CP1 (#308): the cached company page (signedIn undefined, the visitor's
     expect(h).toMatch(/data-out-only=""[^>]*><div data-sign-in-for-more/);
     expect(h).toContain("/login?next=%2Fcompanies%2Fexample-care%2Fjobs"); // a sign-in comes back to every job
   });
-  it("has no saved mark, no save button and no pager", () => {
-    expect(h).not.toMatch(/aria-pressed|Saved:|aria-label="Pagination"/);
+  // CP1 combine: each card's Save and Report are for a candidate only (data-in-only, the hint switch), unpressed; the mark comes from the browser.
+  it("has no saved mark and no pager; Save and Report on each card only under the hint switch", () => {
+    expect(h).not.toMatch(/aria-pressed="true"|Saved:|aria-label="Pagination"/);
     expect((h.match(/data-job-card="/g) ?? []).length).toBe(6);
+    const pressed = h.match(/aria-pressed="false"/g) ?? [];
+    expect(pressed.length).toBe(6);
+    expect((h.match(/<span data-in-only="" class="contents">/g) ?? []).length).toBeGreaterThanOrEqual(6);
   });
   it("a company with 6 jobs or fewer has no See all link", () => {
     expect(html(<CompanyView company={company()} now={NOW} signedIn={undefined} savedIds={[]} path="/companies/example-care" />)).not.toContain("See all");
