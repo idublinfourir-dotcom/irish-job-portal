@@ -364,6 +364,11 @@ describe("CP1: the job page is the same for every reader and reads nothing of th
       expect(visitor, seg).not.toMatch(/Saved:|aria-pressed="true"|>Applied<|Did you apply|checked="" value="none"|checked="" value="last_12_months"|data-account-menu[^-]|session_token/);
       expect(visitor, seg).toContain("data-out-only");
     }
+    state.noHeaders = true; // the metadata too reads nothing of the request (a request-time read would make the page per request again)
+    try {
+      for (const seg of [addressOf("c6", "Page Cook c6", "Dublin"), addressOf("closed", "Closed Role", "Cork"), "x-99999999"])
+        expect((await JobMeta({ params: Promise.resolve({ job: seg }) })).title, seg).toMatch(/Page Cook c6|This job has closed|Job not found/);
+    } finally { state.noHeaders = false; }
     const live = await jobPage(addressOf("c6", "Page Cook c6", "Dublin"));
     expect(live).toContain('checked="" value="relevant"'); // the default answer, never the profile's
     expect(live).toMatch(/data-in-only=""[^>]*><div class="flex gap-3">/); // Mark applied and Save only under the hint switch
