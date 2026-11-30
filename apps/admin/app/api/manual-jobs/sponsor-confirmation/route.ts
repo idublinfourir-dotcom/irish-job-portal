@@ -11,6 +11,8 @@ import { checkOrigin } from "../../../../lib/account-review";
 import { id19, parseBody, readQuery, type Field, type Spec } from "../../../../lib/admin-api";
 import { checkLength, MAX_SMALL_BODY, refuse } from "../../../../lib/companies";
 import { requireStaff } from "../../../../lib/staff";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, ...(await proposeSponsorConfirmation(db, staff, q.jobId, request)) });
     }
     const b = parseBody(await request.text(), MAX_SMALL_BODY, ACTIONS, FIELDS);
-    if (b.action === "confirm") return Response.json({ ok: true, ...(await confirmSponsorConfirmation(db, staff, b.requestId)) });
+    if (b.action === "confirm") { const r = await confirmSponsorConfirmation(db, staff, b.requestId); clearJobPages(after); return Response.json({ ok: true, ...r }); } // CP1: the badge shows
     await refuseSponsorConfirmation(db, staff, b.requestId);
     return Response.json({ ok: true });
   } catch (e) {

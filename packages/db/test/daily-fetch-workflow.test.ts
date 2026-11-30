@@ -30,7 +30,17 @@ it("the Fetch and Refresh steps both wait for the guard", () => {
 it("keeps read-only permissions, the one-at-a-time group, and only the known secrets", () => {
   expect(yml).toMatch(/^permissions:\n {2}contents: read$/m);
   expect(yml).toMatch(/group: daily-fetch\n\s+cancel-in-progress: false/);
-  expect([...new Set([...yml.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual(["ADMIN_DATABASE_URL", "BACKUP_DATABASE_URL", "BREVO_API_KEY", "FETCHER_DATABASE_URL", "FETCHER_MODEL_KEY", "FILES_S3_KEY_ID", "FILES_S3_SECRET"]);
+  expect([...new Set([...yml.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual(["ADMIN_DATABASE_URL", "BACKUP_DATABASE_URL", "BREVO_API_KEY", "FETCHER_DATABASE_URL", "FETCHER_MODEL_KEY", "FILES_S3_KEY_ID", "FILES_S3_SECRET", "REVALIDATE_SECRET", "CANDIDATE_AUTH_URL"].sort());
+});
+it("clears the cached job pages once, after every job-changing step, with the two revalidate values in that step only (CP1)", () => {
+  const s = step("Clear the cached job pages");
+  expect(s).toMatch(/if: \$\{\{ !cancelled\(\) \}\}/);
+  expect(s).toMatch(/REVALIDATE_SECRET: \$\{\{ secrets\.REVALIDATE_SECRET \}\}/);
+  expect(s).toMatch(/CANDIDATE_AUTH_URL: \$\{\{ secrets\.CANDIDATE_AUTH_URL \}\}/);
+  expect(s).toMatch(/run: node packages\/db\/src\/revalidate-cli\.ts/);
+  expect(s).not.toMatch(/DATABASE_URL/);
+  expect(yml.match(/secrets\.REVALIDATE_SECRET/g)).toHaveLength(1);
+  for (const before of ["name: Fetch\n", "name: Refresh permit history labels", "name: Close expired employer jobs", "name: Apply a new minimum"]) expect(yml.indexOf("name: Clear the cached job pages")).toBeGreaterThan(yml.indexOf(before));
 });
 it("closes expired employer jobs every day, with the admin login only in that step (0019)", () => {
   const s = step("Close expired employer jobs");

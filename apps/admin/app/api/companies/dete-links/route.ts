@@ -5,6 +5,8 @@ import { staffSettings } from "@portal/auth";
 import { deteLinkSuggestions, getPool, linkDeteName, rejectDeteSuggestion, unlinkDeteName } from "@portal/db";
 import { checkLength, checkOrigin, id19, parseBody, readQuery, refuse, type Field, type Spec } from "../../../../lib/admin-api";
 import { requireStaff } from "../../../../lib/staff";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,7 @@ export async function POST(request: Request) {
     const db = getPool();
     const r = b.action === "link" ? await linkDeteName(db, staff, b.deteName, b.organisationId)
       : b.action === "reject" ? await rejectDeteSuggestion(db, staff, b.deteName, b.organisationId) : await unlinkDeteName(db, staff, b.deteName);
+    if (b.action !== "reject") clearJobPages(after); // CP1: a link or unlink changes the permit history every open job of the company shows
     return Response.json({ ok: true, ...r });
   } catch (e) {
     return refuse(e, "companies/dete-links");

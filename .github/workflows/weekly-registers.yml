@@ -1,10 +1,11 @@
 name: Weekly registers
 
 # Loads the CRO company register and the WRC licensed agency list into the live database (step 8 slice 8.2b).
-# Secrets (no new secret): FETCHER_DATABASE_URL (app_fetcher, CRO step only), ADMIN_DATABASE_URL (app_admin, WRC and DETE watch steps only), and
+# Secrets: FETCHER_DATABASE_URL (app_fetcher, CRO step only), ADMIN_DATABASE_URL (app_admin, WRC and DETE watch steps only), and
 # for the orphan sweep step only BACKUP_DATABASE_URL (app_backup, read only) with the files key FILES_S3_KEY_ID and FILES_S3_SECRET (list and delete
 # in the files bucket only; checked 30 Nov 2026: list allowed there, refused on the backups bucket). The DETE watch step (step 15 D5) opens staff
 # review items when DETE pages change.
+# REVALIDATE_SECRET and CANDIDATE_AUTH_URL (CP1) go to the page clearing step only.
 on:
   schedule:
     - cron: "23 3 * * 0" # weekly, Sunday 03:23 UTC; GitHub may start it late
@@ -51,6 +52,14 @@ jobs:
         run: |
           export DATABASE_CA_CERT="$(cat packages/fetcher/data/supabase-ca.crt)"
           node packages/db/src/registers-cli.ts wrc
+      # CP1: the WRC import changes jobs (a lapsed agency's live jobs go to review) outside the candidate deployment,
+      # so this asks the candidate site to clear its cached job, company, occupation and home pages once. Always green: the pages clear on their own within 300 s.
+      - name: Clear the cached job pages
+        if: ${{ !cancelled() }}
+        env:
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          CANDIDATE_AUTH_URL: ${{ secrets.CANDIDATE_AUTH_URL }}
+        run: node packages/db/src/revalidate-cli.ts
       # D5: compares DETE's notices page, the two occupation list pages and their Word files with last week, and opens a staff review item per
       # change, and one when an address failed 2 weekly runs in a row. Red only when every address failed. Runs even when an import above failed.
       - name: Watch DETE notices and lists

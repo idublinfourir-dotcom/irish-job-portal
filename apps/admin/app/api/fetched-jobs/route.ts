@@ -6,6 +6,8 @@ import { approve, claim, getItem, getPool, listQueue, reject, release } from "@p
 import { checkLength, checkOrigin, id19, parseBody, readQuery, reasonCode, refuse, type Field, type Spec } from "../../../lib/admin-api";
 import { queueRules } from "../../../lib/queue-rules";
 import { requireStaff } from "../../../lib/staff";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -47,10 +49,13 @@ export async function POST(request: Request) {
     switch (b.action) {
       case "claim": await claim(db, staff, id); break;
       case "release": await release(db, staff, id); break;
-      case "approve":
-        return Response.json({ ok: true, ...(await approve(db, staff, id, {
+      case "approve": {
+        const r = await approve(db, staff, id, {
           occupationCode: b.occupationCode as string, salaryLow: b.salaryLow as number | undefined, salaryHigh: b.salaryHigh as number | undefined, contractConfirmed: b.contractConfirmed as boolean | undefined,
-        }, await queueRules(db))) });
+        }, await queueRules(db));
+        clearJobPages(after); // CP1: the job went live (a reject closes a job in review, never public: nothing to clear)
+        return Response.json({ ok: true, ...r });
+      }
       case "reject": await reject(db, staff, id, b.reason as string); break;
     }
     return Response.json({ ok: true });

@@ -174,17 +174,20 @@ export const JOBQ_APPROVE =
   "'{\"status\":\"in_review\"}'::jsonb, jsonb_build_object('status', case when exists (select 1 from j) then 'live' else 'in_review' end), 'approved', 'panel' " +
   "from r returning after->>'status' as job_status";
 
-/** Approve: the item is done; the job goes live when it was the last item holding it. The job's own guards apply (the company verified, and so on). */
-export async function approveJobItem(db: Db, staffUserId: string, itemId: string | number): Promise<{ jobId: string; jobStatus: string }> {
+/**
+ * Approve: the item is done; the job goes live when it was the last item holding it. The job's own guards apply (the company verified, and so on).
+ * `wentLive` (not part of the route's answer): the job became public now, so the cached candidate pages clear; an approved licence lapse keeps its job as it was.
+ */
+export async function approveJobItem(db: Db, staffUserId: string, itemId: string | number): Promise<{ jobId: string; jobStatus: string; wentLive: boolean }> {
   return acting(db, staffUserId, itemId, async (c, id, r) => {
     checkDecider(r, staffUserId);
     if (r.queue === "licence_lapse_job") {
       await c.query(LAPSE_DECIDE, [r.job_id, id, staffUserId, `${r.queue}.approve`, "approved", "approved", r.job_status]);
-      return { jobId: r.job_id, jobStatus: r.job_status };
+      return { jobId: r.job_id, jobStatus: r.job_status, wentLive: false };
     }
     try {
       const w = await c.query<{ job_status: string }>(JOBQ_APPROVE, [r.job_id, id, staffUserId, `${r.queue}.approve`]);
-      return { jobId: r.job_id, jobStatus: w.rows[0]!.job_status };
+      return { jobId: r.job_id, jobStatus: w.rows[0]!.job_status, wentLive: w.rows[0]!.job_status === "live" };
     } catch (e) {
       // private.job_org_live: a job of a company that is not verified, or is suspended, banned or closed, never goes live
       if ((e as { message?: string }).message?.startsWith("job refused")) throw new QueueRefused("company_not_active");
@@ -203,18 +206,22 @@ export const JOBQ_REJECT =
   "'{\"status\":\"closed\",\"close_reason\":\"removed\"}'::jsonb, $5, 'panel' from r";
 export const JOBQ_CLOSE = "update job set status = 'closed', closed_at = now(), close_reason = 'removed' where id = $1::bigint and status = 'in_review'";
 
-/** Reject: the item is done as rejected, the job closed as removed (it never comes back), every other open item of the job dropped. One transaction. */
-export async function rejectJobItem(db: Db, staffUserId: string, itemId: string | number, reason: string): Promise<void> {
+/**
+ * Reject: the item is done as rejected, the job closed as removed (it never comes back), every other open item of the job dropped. One transaction.
+ * True when a live job closed (a licence lapse item): a job in review was never public, so the cached candidate pages stay as they are.
+ */
+export async function rejectJobItem(db: Db, staffUserId: string, itemId: string | number, reason: string): Promise<boolean> {
   if (typeof reason !== "string" || !REASON.test(reason)) throw new QueueRefused("bad_reason");
-  await acting(db, staffUserId, itemId, async (c, id, r) => {
+  return acting(db, staffUserId, itemId, async (c, id, r) => {
     checkDecider(r, staffUserId);
     if (r.queue === "licence_lapse_job") {
       await c.query(LAPSE_DECIDE, [r.job_id, id, staffUserId, `${r.queue}.reject`, "rejected", reason, r.job_status]);
-      await c.query(LAPSE_CLOSE, [r.job_id]);
-      return;
+      const closed = ((await c.query(LAPSE_CLOSE, [r.job_id])).rowCount ?? 0) > 0;
+      return closed && r.job_status === "live";
     }
     await c.query(JOBQ_REJECT, [r.job_id, id, staffUserId, `${r.queue}.reject`, reason]);
     await c.query(JOBQ_CLOSE, [r.job_id]);
+    return false;
   });
 }
 

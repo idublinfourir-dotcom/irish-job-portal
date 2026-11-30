@@ -11,6 +11,8 @@ import { refusal } from "../../../../lib/refusal";
 import { readQuery } from "../../../../lib/admin-api";
 import { requireStaff, staffSession } from "../../../../lib/staff";
 import { CASE_ACTIONS, checkLength, parseBody } from "../../../../lib/trust-safety";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -43,14 +45,23 @@ export async function POST(request: Request) {
     const id = b.caseId as string;
     const s = (k: string) => b[k] as string;
     switch (b.action) {
-      case "open":
-        return Response.json({ ok: true, ...(await openCase(db, staff, {
+      // CP1: an instant ban hides the company's jobs; a decision that applied (a cleared instant ban shows them again) and a confirm (badge removed, ban,
+      // ban lift) change what they show: each clears the cached job pages once committed
+      case "open": {
+        const r = await openCase(db, staff, {
           organisationId: s("organisationId"), jobId: b.jobId as string | undefined, caseKind: s("caseKind"), reasonCode: s("reasonCode"), noticeSummary: b.noticeSummary as string | undefined,
-        })) });
+        });
+        if (b.caseKind === "instant_ban") clearJobPages(after);
+        return Response.json({ ok: true, ...r });
+      }
       case "notify": return Response.json({ ok: true, ...(await notifyEmployer(db, staff, id)) });
       case "record_reply": await recordReply(db, staff, id, s("text"), s("receivedAt")); break;
-      case "decide": return Response.json({ ok: true, ...(await decideCase(db, staff, id, { outcome: s("outcome"), conclusive: b.conclusive as boolean | undefined })) });
-      case "confirm": return Response.json({ ok: true, ...(await confirmDecision(db, staff, id)) });
+      case "decide": {
+        const r = await decideCase(db, staff, id, { outcome: s("outcome"), conclusive: b.conclusive as boolean | undefined });
+        if (r.applied) clearJobPages(after);
+        return Response.json({ ok: true, ...r });
+      }
+      case "confirm": { const r = await confirmDecision(db, staff, id); clearJobPages(after); return Response.json({ ok: true, ...r }); }
       case "refuse": await refuseDecision(db, staff, id); break;
       case "record_appeal": await recordAppeal(db, staff, id, s("text"), s("receivedAt")); break;
       case "decide_appeal": return Response.json({ ok: true, ...(await decideAppeal(db, staff, id, s("result"))) });

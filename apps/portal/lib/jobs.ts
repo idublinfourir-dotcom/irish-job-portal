@@ -3,6 +3,8 @@
 // adverts, on the structured fields the employer typed; the database has the last word (job_guard, signer_check, job_org_live, the deferred
 // statement check). There is no row level security: every read and write here is filtered by the login's own company.
 import { freshRules, getPool, getRules, listAnswer, validId } from "@portal/db";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 import { suggestCodes } from "@portal/matcher/rules";
 import { assess, chainRules, CONDITIONS, isSoc2010, minimumForHours, offScale, scamPhrase, socTitle, type RulesSnapshot } from "@portal/rules";
 import type pg from "pg";
@@ -288,6 +290,9 @@ async function inTx(fn: (c: pg.PoolClient) => Promise<Response>): Promise<Respon
   }
 }
 
+/** CP1: once a write that changed what the public sees has committed (a 2xx answer), the candidate site's cached job pages are cleared after the answer. */
+export const cleared = (r: Response, changed = true) => { if (changed && r.ok) clearJobPages(after); return r; };
+
 const ORG = "select display_name, kind from organisation where id = $1";
 const TEXT = "select id from consent_text where purpose = 'sponsorship_statement' order by published_at desc, id desc limit 1";
 // search_vector is built the way packages/fetcher/src/store.ts builds it: title, employer name and advert text.
@@ -328,7 +333,8 @@ export async function jobPost(request: Request): Promise<Response> {
   const w = await writer(request, checkBody, MAX_JOB_BODY);
   if (w instanceof Response) return w;
   const { who, body: p } = w;
-  return inTx(async (c) => {
+  let live = false; // a draft or a job sent to review is not public
+  return cleared(await inTx(async (c) => {
     const org = (await c.query(ORG, [who.organisationId])).rows[0] as { display_name: string; kind: string };
     if (p.clientName && org.kind !== "agency") return no(400, "CLIENT_ONLY_FOR_AGENCIES");
     let v: Verdict = { ok: true, passRoute: "stated_pay", status: "live", sector: "other", stage: "", ticked: false };
@@ -342,8 +348,9 @@ export async function jobPost(request: Request): Promise<Response> {
       who.membershipId, p.permitType, v.ticked])).rows[0];
     await c.query(UPSERT_TEXT, [r.id, p.description]);
     if (p.statement) { const refused = await sign(c, String(r.id), who, p); if (refused) return refused; }
+    live = r.status === "live";
     return jobReply(r);
-  });
+  }), live);
 }
 
 const LOCK = "select status, badge, pass_route, sector, permit_type, title, occupation_code, salary_low, salary_high, pay_grade, health_insurance_eur, weekly_hours, " +
@@ -361,7 +368,8 @@ export async function jobEdit(request: Request): Promise<Response> {
   const w = await writer(request, checkEdit, MAX_JOB_BODY);
   if (w instanceof Response) return w;
   const { who, body: p } = w;
-  return inTx(async (c) => {
+  let shown = false; // the job was live, or is now
+  return cleared(await inTx(async (c) => {
     const j = (await c.query(LOCK, [p.jobId, who.organisationId])).rows[0];
     if (!j) return no(404, "JOB_NOT_FOUND"); // another company's job is not found either
     if (j.status === "closed" || j.status === "hidden") return no(409, "BAD_STATE");
@@ -393,8 +401,9 @@ export async function jobEdit(request: Request): Promise<Response> {
       p.description, p.permitType, ticked])).rows[0];
     await c.query(UPSERT_TEXT, [p.jobId, p.description]);
     if (p.statement) { const refused = await sign(c, p.jobId, who, p); if (refused) return refused; }
+    shown = j.status === "live" || r.status === "live";
     return jobReply(r);
-  });
+  }), shown);
 }
 
 // The live job as the rules read it, locked: its stored fields, its advert text, the company's name and whether a statement is signed.
@@ -421,7 +430,7 @@ export async function jobRenew(request: Request): Promise<Response> {
   const w = await writer(request, checkRenew);
   if (w instanceof Response) return w;
   const { who, body } = w;
-  return inTx(async (c) => {
+  return cleared(await inTx(async (c) => { // the job was live: a new end date shows, or it leaves for review
     const j = (await c.query(RENEW_LOCK, [body.jobId, who.organisationId])).rows[0];
     if (!j) return no(404, "JOB_NOT_FOUND");
     const p: Post = { status: "live", title: j.title, description: j.advert_text ?? "", county: j.county, occupationCode: j.occupation_code, contractType: j.contract_type,
@@ -436,7 +445,7 @@ export async function jobRenew(request: Request): Promise<Response> {
     const r = (await c.query(RENEW, [body.jobId, who.organisationId, who.membershipId, body.hireAnswer, status, reason, v.ok ? v.ticked : null])).rows[0];
     if (status === "live") return ok({ jobId: r.id, status, closesAt: r.closes_at });
     return ok({ jobId: r.id, status, closesAt: r.closes_at, code: reason, ...(!v.ok && v.stage ? { stage: v.stage } : {}) });
-  });
+  }), true);
 }
 
 // A draft was never shown, so it keeps no hire answer (B52); any other job needs one ($4 null refuses the update).
@@ -450,12 +459,13 @@ export async function jobClose(request: Request): Promise<Response> {
   const w = await writer(request, checkClose);
   if (w instanceof Response) return w;
   const { who, body } = w;
-  return inTx(async (c) => {
+  // only a draft closes without a hire answer, and a draft was never public (a draft closed with an answer clears once more than it needs)
+  return cleared(await inTx(async (c) => {
     const r = (await c.query(CLOSE, [body.jobId, who.organisationId, who.membershipId, body.hireAnswer])).rows[0];
     if (r) return ok({ jobId: r.id, status: "closed" });
     // no answer and no row: the answer was needed (a bad request, the same for any job, so it says nothing about whose job it is)
     return body.hireAnswer === null ? no(400, "BAD_REQUEST") : no(404, "JOB_NOT_FOUND");
-  });
+  }), body.hireAnswer !== null);
 }
 
 /** GET /api/portal/jobs: the company's own jobs, with each one's state and why it is held (#44). Any active member, viewers too; no company is 404 NO_COMPANY. */

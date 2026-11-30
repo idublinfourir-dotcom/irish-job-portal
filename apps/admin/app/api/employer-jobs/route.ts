@@ -6,6 +6,8 @@ import { staffSettings } from "@portal/auth";
 import { approveJobItem, claimJobItem, getJobQueueItem, getPool, listJobQueue, rejectJobItem, releaseJobItem } from "@portal/db";
 import { checkLength, checkOrigin, id19, parseBody, readQuery, reasonCode, refuse, type Field, type Spec } from "../../../lib/admin-api";
 import { requireStaff } from "../../../lib/staff";
+import { clearJobPages } from "@portal/db/revalidate";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +40,12 @@ export async function POST(request: Request) {
     switch (b.action) {
       case "claim": await claimJobItem(db, staff, id); break;
       case "release": await releaseJobItem(db, staff, id); break;
-      case "approve": return Response.json({ ok: true, ...(await approveJobItem(db, staff, id)) });
-      case "reject": await rejectJobItem(db, staff, id, b.reason as string); break;
+      case "approve": {
+        const { wentLive, ...r } = await approveJobItem(db, staff, id);
+        if (wentLive) clearJobPages(after); // CP1: the job became public
+        return Response.json({ ok: true, ...r });
+      }
+      case "reject": if (await rejectJobItem(db, staff, id, b.reason as string)) clearJobPages(after); break; // a live job closed (licence lapse)
     }
     return Response.json({ ok: true });
   } catch (e) {
