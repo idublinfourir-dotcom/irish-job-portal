@@ -153,7 +153,7 @@ describe("home page output", () => {
     const h = await as(undefined, () => page(), ip);
     expect(h).toContain("Please try again in");
     expect(h).toContain("<h1");
-  });
+  }, 30_000); // 61 real renders: 1.75 s alone on 30 Nov, so the default 5 s would be close on a loaded runner
 });
 
 describe("home page performance", () => {
