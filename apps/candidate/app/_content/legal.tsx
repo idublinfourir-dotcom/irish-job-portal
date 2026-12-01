@@ -32,12 +32,13 @@ export const legalMeta = (purpose: Purpose): Metadata => {
   return meta(p.title, p.about, legalPath(purpose)!);
 };
 
+// Below lg the documents are wrapping chips (Figma BUG page, frame 682-1199); from lg the side list in its sand card, as before.
 function Side({ current }: { current: Purpose }) {
   return (
-    <nav aria-label="Legal documents" className="flex flex-col gap-1 rounded-bento bg-sand p-4 lg:p-5">
-      <p className="px-3 py-2 text-small font-semibold">Legal</p>
+    <nav aria-label="Legal documents" className="flex flex-wrap gap-2 lg:flex-col lg:flex-nowrap lg:gap-1 lg:rounded-bento lg:bg-sand lg:p-5">
+      <p className="basis-full text-small text-muted lg:px-3 lg:py-2 lg:font-semibold lg:text-ink">Legal</p>
       {LEGAL_PAGES.map((p) => (
-        <A key={p.purpose} href={legalPath(p.purpose)!} prefetch aria-current={p.purpose === current ? "page" : undefined} className={`flex min-h-11 items-center rounded-pill px-4 text-ui no-underline ${p.purpose === current ? "bg-deep-green font-semibold text-white" : "text-muted hover:bg-hover-light"}`}>{p.title}</A>
+        <A key={p.purpose} href={legalPath(p.purpose)!} prefetch aria-current={p.purpose === current ? "page" : undefined} className={`flex min-h-9 items-center rounded-pill border px-3.5 text-small no-underline lg:min-h-11 lg:border-0 lg:px-4 lg:text-ui ${p.purpose === current ? "border-deep-green bg-deep-green font-semibold text-white" : "border-line bg-sand text-muted hover:bg-hover-light lg:bg-transparent"}`}>{p.title}</A>
       ))}
     </nav>
   );
