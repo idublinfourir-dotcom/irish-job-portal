@@ -39,6 +39,27 @@ describe("the body format (B16, #303)", () => {
     expect(html(<Body text={text} />)).not.toContain("On this page");
     expect(html(<Body text={"## One\n\nText."} toc />)).not.toContain("On this page");
   });
+  it("a table row is a card on a phone: the first cell its title, the others under their column name (Figma BUG page, frame 682-1199)", () => {
+    const h = html(<Body text={"| What it does | **Which** site | How long |\n| --- | --- | --- |\n| Keeps you signed in | www.example.ie | About 7 days |"} />);
+    expect(h).toMatch(/<thead class="max-sm:sr-only">/);
+    expect(h).toMatch(/<td class="[^"]*max-sm:font-semibold[^"]*">Keeps you signed in<\/td>/);
+    expect(h).toContain('<td data-label="Which site"');
+    expect(h).toContain('<td data-label="How long"');
+    expect(h.match(/data-label=/g)).toHaveLength(2);
+  });
+  it("a legal text's opening \"The short version\" sits in a peach card up to the next heading, only when asked (frame 682-1199)", () => {
+    const text = "## The short version\n\n- One\n- Two\n\n## 1. About\n\nText.";
+    const h = html(<Body text={text} short />);
+    expect(h).toMatch(/<section aria-labelledby="the-short-version" data-short="true" class="[^"]*bg-peach[^"]*"><h2 id="the-short-version"[^>]*>The short version<\/h2><ul[^>]*><li>One<\/li><li>Two<\/li><\/ul><\/section><h2 id="1-about"/);
+    expect(html(<Body text={text} />)).not.toContain("data-short");
+    expect(html(<Body text={"## Summary\n\n- One"} short />)).not.toContain("data-short");
+    expect(html(<Body text={"## The short version\n\n- Only"} short />).match(/<\/section>/g)).toHaveLength(1);
+  });
+  it("security: a column name cannot break out of its data-label", () => {
+    const h = html(<Body text={'| A | x" onmouseover="alert(1) <b> |\n| --- | --- |\n| a | b |'} />);
+    expect(h).toContain('data-label="x&quot; onmouseover=&quot;alert(1) &lt;b&gt;"');
+    expect(h).not.toContain("onmouseover=\"alert");
+  });
   it("security: a link that is not https or a site path is only text, and so is a table with no rule line", () => {
     for (const href of ["javascript:alert(1)", "//evil.example", "http://plain.example", "data:text/html,x", "mailto:a@b.c"]) {
       const h = html(<Body text={`[click](${href})`} />);

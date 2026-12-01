@@ -30,3 +30,8 @@ a:has(> .lk-pending[data-on]) { opacity: 0.6; cursor: progress; }
 .mo-sk { min-height: 60vh; margin: 2rem auto; width: min(100% - 2rem, 72rem); border-radius: 1rem; background: rgb(20 20 43 / 0.06); animation: mo-sk 1.2s ease-in-out infinite alternate; }
 @keyframes mo-sk { to { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .mo-sk { animation: none; } }
+/* Home occupation row (Figma BUG page, 1 Dec 2026): two sets of cards, each card with its gap as right padding, so half the row is one set exactly. */
+.mq-row { animation: mq 45s linear infinite; }
+.mq:hover .mq-row, .mq:focus-within .mq-row { animation-play-state: paused; }
+@keyframes mq { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .mq-row { animation: none; } .mq-row > [data-copy] { display: none; } }

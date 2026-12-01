@@ -50,8 +50,10 @@ describe("D1-B boards on the real database", () => {
     expect(await saved("rezoomo")).toEqual(["sitemap:rezoomo:100118 live", "sitemap:rezoomo:105422 live", "sitemap:rezoomo:68522 -"]); // 100118: Bray (G1); 68522: no contract, so doubt and no job (#298)
     expect((await saved("hsedne")).map((x) => x.split(" ")[0])).toEqual(["sitemap:hsedne:5359"]);
     expect(await saved("microsoft")).toHaveLength(10);
-    const [j] = await su("select j.title, j.employer_name, j.county, j.salary_low, j.salary_high from job j join fetched_advert f on f.id = j.fetched_advert_id where f.external_id = 'sitemap:rezoomo:105422'");
+    const [j] = await su("select j.title, f.title as advert_title, j.employer_name, j.county, j.salary_low, j.salary_high from job j join fetched_advert f on f.id = j.fetched_advert_id where f.external_id = 'sitemap:rezoomo:105422'");
     expect(j).toMatchObject({ employer_name: "HSE Dublin and North East", county: "Dublin", salary_low: 38908, salary_high: 56948 });
+    // Figma BUG page (1 Dec 2026): the job shows the title without its campaign code; the advert row keeps the title as fetched
+    expect([j.title, j.advert_title]).toEqual(["Staff Nurse (Mental Health) Altra Foirne (Meabhairshláinte)", "DNE26206 Staff Nurse (Mental Health) Altra Foirne (Meabhairshláinte)"]);
     const [m] = await su("select j.county, j.status from job j join fetched_advert f on f.id = j.fetched_advert_id where f.external_id = 'eightfold:microsoft:200061754'");
     expect(m).toEqual({ county: "Dublin", status: "live" });
     // Qualcomm states no salary and is not on the big-company list, so the rules reject all its jobs (a Leftover in the report)

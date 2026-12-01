@@ -58,8 +58,8 @@ describe("a company with permit history", () => {
     expect(s).not.toContain("data-join");
     expect(h).toContain("data-join");
   });
-  it("has a neutral block where the frame has a photo, and no image", () => {
-    expect(h).toContain("data-photo-block");
+  it("has no empty photo block (Figma BUG page, 1 Dec) and no image", () => {
+    expect(h).not.toContain("data-photo-block");
     expect(h).not.toContain("<img");
   });
 });

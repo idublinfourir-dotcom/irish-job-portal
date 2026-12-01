@@ -17,10 +17,16 @@ function Text({ line }: { line: Line }) {
 }
 const Lines = ({ lines }: { lines: Line[] }) => lines.map((l, i) => <Fragment key={i}>{i > 0 && <br />}<Text line={l} /></Fragment>);
 
-/** `toc`: an "On this page" list of the section headings, when there are two or more (guides). */
-export function Body({ text, className = "", toc = false }: { text: string; className?: string; toc?: boolean }) {
+/**
+ * `toc`: an "On this page" list of the section headings, when there are two or more (guides). `short` (legal texts, Figma frame 682-1199): an opening
+ * "The short version" section sits in a peach card, up to the next section heading.
+ */
+export function Body({ text, className = "", toc = false, short = false }: { text: string; className?: string; toc?: boolean; short?: boolean }) {
   const blocks = parseBody(text);
   const sections = blocks.flatMap((b) => (b.kind === "h2" ? [b] : []));
+  const lead = short && blocks[0]?.kind === "h2" && blocks[0].text === "The short version" ? blocks[0] : null;
+  const next = blocks.findIndex((b, i) => i > 0 && b.kind === "h2");
+  const cut = !lead ? 0 : next < 0 ? blocks.length : next;
   return (
     <div data-body className={`flex flex-col gap-4 ${className}`}>
       {toc && sections.length >= 2 && (
@@ -29,25 +35,39 @@ export function Body({ text, className = "", toc = false }: { text: string; clas
           <ul className="mt-2 flex flex-col gap-1.5">{sections.map((s) => <li key={s.id}><A href={`#${s.id}`} className="text-deep-green underline-offset-2 hover:underline">{s.text}</A></li>)}</ul>
         </nav>
       )}
-      {blocks.map((b, i) => {
-        switch (b.kind) {
-          case "h2": return <h2 key={i} id={b.id} className="mt-4 scroll-mt-6 text-[1.375rem] text-ink">{b.text}</h2>;
-          case "h3": return <h3 key={i} id={b.id} className="mt-2 scroll-mt-6 text-[1.125rem] text-ink">{b.text}</h3>;
-          case "ul": return <ul key={i} className="flex list-disc flex-col gap-1.5 pl-6">{b.items.map((l, j) => <li key={j}><Text line={l} /></li>)}</ul>;
-          case "ol": return <ol key={i} className="flex list-decimal flex-col gap-1.5 pl-6">{b.items.map((l, j) => <li key={j}><Text line={l} /></li>)}</ol>;
-          case "callout": return <div key={i} role="note" className="rounded-bento border-l-4 border-deep-green bg-pale-green px-5 py-4 text-ink"><Lines lines={b.lines} /></div>;
-          case "table":
-            return (
-              <div key={i} className="overflow-x-auto">
-                <table className="w-full text-left text-ui">
-                  <thead><tr className="border-b border-line">{b.head.map((c, j) => <th key={j} scope="col" className="px-3 py-2 font-semibold text-ink"><Text line={c} /></th>)}</tr></thead>
-                  <tbody>{b.rows.map((r, j) => <tr key={j} className="border-b border-line">{r.map((c, k) => <td key={k} className="px-3 py-2"><Text line={c} /></td>)}</tr>)}</tbody>
-                </table>
-              </div>
-            );
-          default: return <p key={i} className="break-words"><Lines lines={b.lines} /></p>;
-        }
-      })}
+      {lead && (
+        <section aria-labelledby={lead.id} data-short className="flex flex-col gap-3 rounded-[1.25rem] bg-peach p-5 text-ink [&_h2]:mt-0 [&_h2]:text-[1rem] [&_h2]:font-semibold">
+          {blocks.slice(0, cut).map(block)}
+        </section>
+      )}
+      {blocks.slice(cut).map((b, i) => block(b, cut + i))}
     </div>
   );
+}
+
+function block(b: ReturnType<typeof parseBody>[number], i: number) {
+  switch (b.kind) {
+    case "h2": return <h2 key={i} id={b.id} className="mt-4 scroll-mt-6 text-[1.375rem] text-ink">{b.text}</h2>;
+    case "h3": return <h3 key={i} id={b.id} className="mt-2 scroll-mt-6 text-[1.125rem] text-ink">{b.text}</h3>;
+    case "ul": return <ul key={i} className="flex list-disc flex-col gap-1.5 pl-6">{b.items.map((l, j) => <li key={j}><Text line={l} /></li>)}</ul>;
+    case "ol": return <ol key={i} className="flex list-decimal flex-col gap-1.5 pl-6">{b.items.map((l, j) => <li key={j}><Text line={l} /></li>)}</ol>;
+    case "callout": return <div key={i} role="note" className="rounded-bento border-l-4 border-deep-green bg-pale-green px-5 py-4 text-ink"><Lines lines={b.lines} /></div>;
+    case "table":
+      // Below sm (Figma BUG page, frame 682-1199) each row is a card: the first cell its title, every other cell under its column name (data-label).
+      return (
+        <div key={i} className="overflow-x-auto">
+          <table className="w-full text-left text-ui max-sm:block">
+            <thead className="max-sm:sr-only"><tr className="border-b border-line">{b.head.map((c, j) => <th key={j} scope="col" className="px-3 py-2 font-semibold text-ink"><Text line={c} /></th>)}</tr></thead>
+            <tbody className="max-sm:flex max-sm:flex-col max-sm:gap-3">{b.rows.map((r, j) => (
+              <tr key={j} className="border-b border-line max-sm:flex max-sm:flex-col max-sm:gap-3 max-sm:rounded-2xl max-sm:border max-sm:bg-sand max-sm:p-4">
+                {r.map((c, k) => (
+                  <td key={k} data-label={k ? b.head[k]?.map((p) => p.text).join("") : undefined} className={`px-3 py-2 max-sm:p-0 ${k ? "max-sm:text-ink max-sm:before:mb-0.5 max-sm:before:block max-sm:before:text-[11px] max-sm:before:uppercase max-sm:before:tracking-wide max-sm:before:text-muted max-sm:before:content-[attr(data-label)]" : "max-sm:border-b max-sm:border-line max-sm:pb-3 max-sm:font-semibold max-sm:text-ink"}`}><Text line={c} /></td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      );
+    default: return <p key={i} className="break-words"><Lines lines={b.lines} /></p>;
+  }
 }

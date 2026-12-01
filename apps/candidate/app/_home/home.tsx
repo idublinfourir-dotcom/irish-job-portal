@@ -567,12 +567,15 @@ function Occupations({ o }: { o: Sec<Occupation[]> }) {
       intro="Browse by occupation. Each page shows the permit rules and the live jobs."
     >
       {!o.ok ? <Unavailable r={o} /> : (
-        <ul className="-mx-5 flex snap-x gap-4 overflow-x-auto px-5 pb-4 sm:-mx-8 sm:px-8 [scrollbar-width:thin]">
-          {o.data.map((x, i) => {
+        // A marquee (Figma BUG page, 1 Dec 2026): the cards twice, moved left by half the row and round again (mq in motion.css). The second set is
+        // hidden from screen readers and the keyboard; hover or focus pauses it; with reduced motion it is today's scroll row with one set.
+        <div className="mq -mx-5 overflow-hidden px-5 pb-4 sm:-mx-8 sm:px-8 motion-reduce:snap-x motion-reduce:overflow-x-auto motion-reduce:[scrollbar-width:thin]">
+        <ul className="mq-row flex w-max">
+          {[false, true].flatMap((copy) => o.data.map((x, i) => {
             const f = FEATURED.find((y) => y.code === x.code)!;
             return (
-              <li key={x.code} className="w-64 shrink-0 snap-start">
-                <A href={occupationPagePath(x) ?? occupationJobsPath(x.code)} className={`relative flex h-full flex-col items-center rounded-bento p-3 pt-6 text-center text-white no-underline ${OCC_FILL[i % OCC_FILL.length]}`}>
+              <li key={`${copy}${x.code}`} className="shrink-0 snap-start pr-4" {...(copy ? { "aria-hidden": true, inert: true, "data-copy": "" } : {})}>
+                <A href={occupationPagePath(x) ?? occupationJobsPath(x.code)} className={`relative flex h-full w-64 flex-col items-center rounded-bento p-3 pt-6 text-center text-white no-underline ${OCC_FILL[i % OCC_FILL.length]}`}>
                   <span className="rounded-pill bg-white/15 px-3 py-0.5 text-small">{f.sector}</span>
                   <span className="mt-3 line-clamp-2 min-h-[2.6em] px-2 font-heading text-lg font-semibold leading-tight">{x.title}</span>
                   <span className="mt-1 text-small text-white/80">{LIST_LINE[x.listStatus] ?? "See the permit rules"}</span>
@@ -581,8 +584,9 @@ function Occupations({ o }: { o: Sec<Occupation[]> }) {
                 </A>
               </li>
             );
-          })}
+          }))}
         </ul>
+        </div>
       )}
     </Section>
   );

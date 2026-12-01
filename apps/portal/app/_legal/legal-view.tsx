@@ -11,7 +11,7 @@ export function LegalView({ title, status, text }: { title: string; status: numb
       {status === 200 && text ? (
         <>
           <p className="text-small text-muted">Version {text.version}</p>
-          <div data-legal-text className="text-body"><Body text={text.body} /></div>
+          <div data-legal-text className="text-body"><Body text={text.body} short /></div>
         </>
       ) : status === 404 ? (
         <Notice kind="info" title="Not published yet">This text has not been published yet. Check again soon.</Notice>

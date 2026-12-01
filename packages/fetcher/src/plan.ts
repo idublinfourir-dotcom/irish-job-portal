@@ -12,6 +12,27 @@ const cutOrNull = (s: string | null | undefined) => (s ? cut(s, 300) || null : n
 // integer columns hold up to 2,147,483,647; a number the rules read from hostile text may not fit
 const euros = (n: number | null) => (n !== null && Number.isFinite(n) && n >= 0 && n <= 2_000_000_000 ? Math.round(n) : null);
 
+// A campaign code: capitals, digits, dots and hyphens, 5 or more long, with 2 or more digits ("26UHWNROLL", "L8822", "DML-11-26-298", "HSEMW 26.160",
+// "(HX26-086)", "DSE1122026:").
+const isCode = (w: string) => w.length >= 5 && /^[A-Z0-9][A-Z0-9.-]*$/.test(w) && w.replace(/\D/g, "").length >= 2;
+const LEAD = /^\(?((?:[A-Z]+ )?[A-Z0-9][A-Z0-9.-]*?)\)?(?:\s+[-:\u2013]\s+|[-:]?\s+|-(?=[A-Z][a-z]))/;
+const TAIL = /\s+([A-Z0-9][A-Z0-9.-]*)$/;
+/**
+ * The title a job shows: without the campaign code HSE and hospital adverts on Rezoomo put before or after it ("26UHWNROLL Staff Nurse"), nor a code
+ * in square brackets at the end on any board ("Project Manager [CW221]"). Only Rezoomo for bare codes: elsewhere "D360" or "S4HANA" is the job.
+ * The advert row keeps the title as fetched. Titles are cut to 300 code points before this, so the lazy match stays small.
+ */
+export function jobTitle(title: string, board: string): string {
+  let t = title.replace(/\s*\[[A-Z]*\d+\]$/, "");
+  if (board !== "rezoomo") return t;
+  const lead = LEAD.exec(t);
+  // two words ("HSEMW 26.160") only with a dot, so "SHO 2027 Intake" stays
+  if (lead && (!lead[1]!.includes(" ") || lead[1]!.includes(".")) && isCode(lead[1]!.replace(" ", ""))) t = t.slice(lead[0].length);
+  const tail = TAIL.exec(t);
+  if (tail && isCode(tail[1]!)) t = t.slice(0, tail.index);
+  return t.trim() || title;
+}
+
 function usableLink(raw: string): string | null {
   const url = clean(raw);
   if (!url || url.length > 2000) return null;
@@ -50,7 +71,7 @@ export function planAdvert(advert: RawAdvert, a: Assessment, m: MatchResult | nu
   if (a.scamFlag) return reject("0 scam wording (admin queue)");
 
   const job: JobRow = {
-    title: cut(advert.title, 300),
+    title: jobTitle(cut(advert.title, 300), advert.board),
     employerName: cut(advert.employer, 300),
     county: countyOf(advert.location),
     sector: a.sector,

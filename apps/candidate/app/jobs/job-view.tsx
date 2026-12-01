@@ -12,7 +12,7 @@ import { HSE_ENTRY, publicPayTier, type PublicPayCandidates } from "@portal/rule
 import { criticalSkillsResult, generalResult, type DegreeChoice, type DegreeResult, type Pay } from "./degree";
 import { JobActions, ReportJob, SaveButton } from "./client";
 import { ago, capFirst, contractText, euro, permitFeeLabel } from "./format";
-import { BySignIn, ForCandidate, Hl, Join, Logo, PhotoBlock, wrap } from "./parts";
+import { BySignIn, ForCandidate, Hl, Join, Logo, wrap } from "./parts";
 
 /** Launch B: applying on the site is behind the flag (D72, D78). Off: a job whose route is `on_site` shows no apply button. */
 export const LAUNCH_B_APPLY = false;
@@ -26,6 +26,11 @@ export const safeApplyUrl = (j: Pick<JobPage, "applicationRoute" | "ownPageUrl">
 
 const TREND = { up: "rising", down: "falling", flat: "steady" } as const;
 const PERMIT = { critical_skills: "Critical Skills Employment Permit", general: "General Employment Permit" } as const;
+// Rezoomo's job page gives only this line as its description (the full text loads by script), so it is not shown as one (Figma BUG page, 1 Dec 2026).
+// ponytail: hides the stub only; reading Rezoomo's full text is its own TRACKER row.
+const STUB = / is looking to fill the role of [^\n]* Apply today!$/;
+export const advertBody = (text: string | null) => (text && !STUB.test(text) ? text : null);
+
 const SOURCE: Record<string, (j: JobPage) => string> = {
   fetched: () => "Collected from the employer's own site",
   employer: () => "Posted by the employer",
@@ -227,6 +232,7 @@ export function JobView({ job, now, path, similar }: JobViewProps) {
   const years = contractText(m.minContractMonths);
   const stated = job.salaryLow !== null || job.salaryHigh !== null;
   const applyUrl = safeApplyUrl(job);
+  const body = advertBody(job.advertText);
   const onSiteOff = job.applicationRoute === "on_site" && !LAUNCH_B_APPLY;
   const notes: [IconName, string][] = [
     ...(cs ? ([["calendar", `Critical Skills permit needs a job offer of at least ${years}.`]] as [IconName, string][]) : []),
@@ -253,7 +259,6 @@ export function JobView({ job, now, path, similar }: JobViewProps) {
                 </section>
               )}
             </div>
-            {dark && <PhotoBlock className="order-2 h-44 lg:hidden" />}
             {notes.length > 0 && (
               <Card aria-labelledby="notes" className="order-3 lg:order-none">
                 <h2 id="notes" className="text-[22px] sm:text-[24px]">{cs ? <>Permit <Hl c="peach">notes</Hl> for this job</> : "Permit conditions"}</h2>
@@ -268,10 +273,12 @@ export function JobView({ job, now, path, similar }: JobViewProps) {
                 <p><A href={job.registration.body.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-deep-green underline underline-offset-2">{job.registration.body.name}</A></p>
               </Card>
             )}
-            {job.advertText && (
+            {(body || applyUrl) && (
               <Card aria-labelledby="about" className="order-5 lg:order-none">
                 <h2 id="about" className="text-[22px] sm:text-[24px]">About <Hl c="lilac">the job</Hl></h2>
-                <p className="whitespace-pre-line break-words text-muted">{job.advertText}</p>
+                {body ? <p className="whitespace-pre-line break-words text-muted">{body}</p> : (
+                  <p className="text-muted">The employer&apos;s advert has the full description. <A href={applyUrl!} target="_blank" rel="noopener noreferrer" className="font-semibold text-deep-green underline underline-offset-2">Read the full advert</A></p>
+                )}
               </Card>
             )}
             <p className="order-10 text-small text-muted lg:order-none">{job.standingLine} {(SOURCE[job.source] ?? SOURCE.fetched!)(job)}.</p>
@@ -287,7 +294,6 @@ export function JobView({ job, now, path, similar }: JobViewProps) {
           </div>
 
           <div className="contents lg:flex lg:flex-col lg:gap-5">
-            {dark && <PhotoBlock className="hidden h-56 lg:block" />}
             <JobActions
               jobId={job.id} title={job.title} applyUrl={applyUrl} path={path}
               unavailable={onSiteOff ? "Applying for this job is not open yet." : "The employer has not given a page to apply on."}
