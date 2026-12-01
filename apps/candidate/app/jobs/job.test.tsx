@@ -32,10 +32,10 @@ describe("Critical Skills job", () => {
 });
 
 describe("the two heads and the frame parts", () => {
-  it("a Critical Skills job has the dark head (N03) with a neutral photo block; any other job has the light head (C07) and no photo block", () => {
+  it("a Critical Skills job has the dark head (N03); any other job has the light head (C07); neither has an empty photo block (Figma BUG page, 1 Dec)", () => {
     const dark = view();
     expect(dark).toContain('data-head="dark"');
-    expect(dark).toContain("data-photo-block");
+    expect(dark).not.toContain("data-photo-block");
     const light = view({ job: job({ permitType: "general", badge: "sponsor_confirmed" }) });
     expect(light).toContain('data-head="light"');
     expect(light).not.toContain("data-photo-block");
@@ -140,6 +140,15 @@ describe("notices, labels and blocks", () => {
     const h = view({ job: job({ advertText: "<img src=x onerror=alert(1)>" }) });
     expect(h).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(h).not.toContain("<img");
+  });
+  it("does not show Rezoomo's one-line stub as the description: it points to the full advert (Figma BUG page: empty JD)", () => {
+    const stub = "Enable Ireland is looking to fill the role of Adult Day Services Hub Leader (CMMD) in Ennis. Apply today!";
+    const h = view({ job: job({ advertText: stub }) });
+    expect(h).not.toContain("is looking to fill the role");
+    expect(h).toContain("The employer&#x27;s advert has the full description.");
+    expect(h).toMatch(/href="https:\/\/jobs\.example\.test\/nurse"[^>]*>Read the full advert</);
+    expect(view({ job: job({ advertText: stub, applicationRoute: "in_portal", ownPageUrl: null }) })).not.toContain('id="about"');
+    expect(view()).toContain("Made-up advert text.");
   });
   it("shows similar jobs and the report and permit-services blocks", () => {
     const h = view({ similar: [card({ id: "2", title: "Care Assistant" })] });

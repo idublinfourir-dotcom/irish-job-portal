@@ -34,11 +34,6 @@ export function Logo({ name, url, className = "size-12" }: { name: string; url?:
   );
 }
 
-/** A neutral block where a frame has a photo (NS6: no photo of the design ships). */
-export function PhotoBlock({ className = "" }: { className?: string }) {
-  return <div aria-hidden="true" data-photo-block className={`rounded-bento bg-lilac-soft ${className}`} />;
-}
-
 /** The dark join band the footer runs on from (frame N01): only for a visitor. data-join tells the footer to drop its gap and corners. */
 /** The visitor band. data-out-only: hidden by the hint switch (globals.css) for a signed-in candidate, so a cached page can carry it for everyone. */
 export function Join() {

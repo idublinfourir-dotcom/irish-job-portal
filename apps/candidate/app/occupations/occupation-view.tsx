@@ -48,11 +48,12 @@ function Hero({ o, title, signedIn }: { o: OccupationData; title: string; signed
         </div>
         <div className="flex flex-col gap-6">
           <p className="max-w-[34rem] text-body text-white/85">
-            {listed ? `This occupation is on the Critical Skills Occupations List. These are the rules, and the jobs that pass them today.` : "This occupation is on the Ineligible Occupations List, so we show no salary minimum for it. Below are the live jobs we list for it."}
+            {listed ? "This occupation is on the Critical Skills Occupations List." : "This occupation is on the Ineligible Occupations List, so we show no salary minimum for it."}{" "}
+            {n === "0" ? "There are no live jobs for it right now." : listed ? "These are the rules, and the jobs that pass them today." : "Below are the live jobs we list for it."}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button href={occupationJobsPath(o.code)} variant="sun" size="lg">See {n} {n === "1" ? "job" : "jobs"} <Icon name="arrow" size={16} /></Button>
-            <Button href={`${occupationJobsPath(o.code)}#alert`} size="lg" className="bg-transparent text-white hover:bg-ink-hover"><Icon name="bell" size={18} /><BySignIn signedIn={signedIn} yes="Set a job alert" no="Sign in to set a job alert" /></Button>
+            {n !== "0" && <Button href={occupationJobsPath(o.code)} variant="sun" size="lg">See {n} {n === "1" ? "job" : "jobs"} <Icon name="arrow" size={16} /></Button>}
+            <Button href={`${occupationJobsPath(o.code)}#alert`} size="lg" {...(n === "0" ? { variant: "sun" as const } : { className: "bg-transparent text-white hover:bg-ink-hover" })}><Icon name="bell" size={18} /><BySignIn signedIn={signedIn} yes="Set a job alert" no="Sign in to set a job alert" /></Button>
           </div>
         </div>
       </section>
@@ -125,12 +126,15 @@ function Notes({ o }: { o: OccupationData }) {
   );
 }
 
+/** The pill on the registration card: the body's initials when its name ends in them ("NMBI"), else its name before any bracket ("Medical Council", "CORU"). */
+export const shortName = (name: string) => /\(([A-Z]{2,})\)$/.exec(name)?.[1] ?? name.split(" (")[0]!;
+
 function Registration({ o }: { o: OccupationData }) {
   const r = o.registration;
   if (!r) return null;
   return (
     <section aria-labelledby="reg-h" className="flex flex-col gap-4 rounded-bento bg-sand p-6 sm:p-7">
-      <div className="flex items-center justify-between gap-3"><h2 id="reg-h" className="text-[1.5rem]">Registration body</h2><Pill tone="green" className="min-h-0 px-3 py-1 text-[13px] text-pressed-dark">{r.body.id.toUpperCase()}</Pill></div>
+      <div className="flex items-center justify-between gap-3"><h2 id="reg-h" className="text-[1.5rem]">Registration body</h2><Pill tone="green" className="min-h-0 px-3 py-1 text-[13px] text-pressed-dark">{shortName(r.body.name)}</Pill></div>
       <p className="text-muted">{r.line}</p>
       {r.steps.length > 0 && (
         <ol aria-label={`How to register with ${r.body.name}`} className="grid gap-x-6 gap-y-5 sm:grid-cols-2">

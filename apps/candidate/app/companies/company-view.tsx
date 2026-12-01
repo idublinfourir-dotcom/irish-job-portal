@@ -8,7 +8,7 @@ import { SignInMore } from "../_content/limit";
 import { Mark, SectionTitle, wrap } from "../_content/head";
 import { ResultCard, type CardJob } from "../jobs/card";
 import { initials, jobCount } from "../jobs/format";
-import { BySignIn, Join, PhotoBlock } from "../jobs/parts";
+import { BySignIn, Join } from "../jobs/parts";
 import { MONTH_NAMES, PermitChart, monthSeries, plural, shortMonth, yearBars } from "./chart";
 import { ReportCompany } from "./report-company";
 
@@ -141,7 +141,6 @@ export function CompanyView({ company: c, now, signedIn, savedIds, path, prevHre
     <>
       <div className={`${wrap} pb-4 pt-5`}>
         <Breadcrumb items={companyCrumbs(c)} />
-        <div className="mt-6"><PhotoBlock className="h-[140px] sm:h-[240px]" /></div>
         <div className={`mt-5 grid grid-cols-[minmax(0,1fr)] items-start gap-5 ${permits && permits.byYear.length ? "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : ""}`}>
           <Identity c={c} path={path} signedIn={signedIn} />
           {permits && permits.byYear.length > 0 && (

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { assess, CHAIN_RULES_V1, type Assessment, type Bucket, type ChainData, type Stage } from "@portal/rules";
 import type { RawAdvert } from "@portal/sources";
 import { countyOf } from "./county";
-import { planAdvert } from "./plan";
+import { jobTitle, planAdvert } from "./plan";
 import type { MatchResult } from "./types";
 
 const advert = (o: Partial<RawAdvert> = {}): RawAdvert => ({
@@ -160,6 +160,42 @@ describe("countyOf", () => {
   });
 });
 
+describe("jobTitle (Figma BUG page 1 Dec 2026: codes shown in titles)", () => {
+  it("takes a Rezoomo campaign code off the front or the end", () => {
+    for (const [raw, shown] of [
+      ["26UHWNROLL Staff Nurse Theatre/Anaesthetics & Recovery", "Staff Nurse Theatre/Anaesthetics & Recovery"],
+      ["L8822 Advanced Nurse Practitioner", "Advanced Nurse Practitioner"],
+      ["85MUH2026-Medical Scientist Senior", "Medical Scientist Senior"],
+      ["88MUH2026- Maintenance Foreman (Electrical)", "Maintenance Foreman (Electrical)"],
+      ["SNCHILD26- Staff Nurse (Children’s)", "Staff Nurse (Children’s)"],
+      ["NSS202630 - CNM2 Breast Care Nurse", "CNM2 Breast Care Nurse"],
+      ["LM2026-4985 - Care Assistant", "Care Assistant"],
+      ["HSEMW 26.160 Staff Nurse - Mental Health", "Staff Nurse - Mental Health"],
+      ["HSEMW26.194 Social Worker", "Social Worker"],
+      ["DML-11-26-298 Enhanced Staff Nurse", "Enhanced Staff Nurse"],
+      ["DSE1122026: Assessment Officer", "Assessment Officer"],
+      ["(HX26-086) Health Care Chaplain (Permanent)", "Health Care Chaplain (Permanent)"],
+      ["DNE26224 Clinical Nurse Manager 2 \u2013 Dual Diagnosis", "Clinical Nurse Manager 2 \u2013 Dual Diagnosis"],
+      ["New Graduate Enhanced Midwife DML-11-26-297", "New Graduate Enhanced Midwife"],
+    ]) expect(jobTitle(raw!, "rezoomo"), raw).toBe(shown);
+  });
+  it("keeps grades, years, hours and words in capitals", () => {
+    for (const t of ["Clinical Nurse Manager 2 (CNM2)", "CLINICAL NURSE MANAGER 1 (CNM1)", "STAFF NURSE - COMMUNITY", "Grade VIII Assessment of Need",
+      "Registrar Endocrinology - January 2027", "RHM-January 2027- Senior House Officer", "Social Care Worker 169p/m", "CNM2 Breast Care Nurse", "12345", "SHO 2027 Intake", "ICU 2026 Rolling Campaign"])
+      expect(jobTitle(t, "rezoomo"), t).toBe(t);
+  });
+  it("on other boards takes off only a bracketed code at the end", () => {
+    expect(jobTitle("Project Manager (Campus) [CW221]", "turnertownsend")).toBe("Project Manager (Campus)");
+    for (const t of ["D360 Forward Deployed Engineer - Dublin", "S4HANA Consultant", "2027 Software Dev Engineer Intern", "Power Platform / D365 Technical Lead", "Software Engineer - Agent 365"])
+      expect(jobTitle(t, "salesforce"), t).toBe(t);
+  });
+  it("the job shows the clean title, the advert row keeps the one fetched", () => {
+    const p = jobOf(planAdvert(advert({ board: "rezoomo", title: "SLIGO0741 Clinical Nurse Manager 2 Medical Directorate" }), asm(), match()));
+    expect(p.job.title).toBe("Clinical Nurse Manager 2 Medical Directorate");
+    expect(p.advert.title).toBe("SLIGO0741 Clinical Nurse Manager 2 Medical Directorate");
+  });
+});
+
 describe("planAdvert performance", () => {
   it("plans 1,000 adverts inside the budget", () => {
     const adverts = Array.from({ length: 1000 }, (_, i) => advert({ id: `greenhouse:acme:${i}`, description: "d".repeat(20000), url: `https://example.com/${i}` }));
@@ -186,6 +222,11 @@ describe("planAdvert with hostile input", () => {
     const a = advert({ description: "z".repeat(31000), title: "q".repeat(100000), employer: "e".repeat(100000) });
     const p = planAdvert(a, asm({ stage: "0 advert too long (admin queue)", bucket: "queue" }), null);
     expect(JSON.stringify(p).length).toBeLessThan(3000);
+  });
+  it("a 300 point title of capitals, digits and spaces cleans fast", () => {
+    const start = performance.now();
+    for (const t of ["A1".repeat(150), "A ".repeat(150), "1-".repeat(150), "(" + "9".repeat(299), "AB " + "1".repeat(297)]) jobTitle(t, "rezoomo");
+    expect(performance.now() - start).toBeLessThan(20);
   });
   it("a 5,000 character link is refused", () => {
     expect(rejectOf(planAdvert(advert({ url: "https://example.com/" + "a".repeat(5000) }), asm(), null)).stage).toBe("0 no advert link");

@@ -93,6 +93,12 @@ describe("home page, normal state", () => {
     expect(h).toContain("On the Critical Skills list");
     expect(h).toContain("Only some roles qualify");
   });
+  it("runs the occupation cards as a marquee: a second set for the loop, hidden from screen readers and the keyboard (Figma BUG page, 1 Dec)", () => {
+    const row = h.match(/<ul class="mq-row[\s\S]*?<\/ul>/)![0];
+    expect(row.match(/<li /g)).toHaveLength(4);
+    expect(row.match(/<li [^>]*aria-hidden="true"[^>]*inert=""[^>]*data-copy=""/g)).toHaveLength(2);
+    expect(h.match(/href="\/occupations\/nurses"/g)).toHaveLength(2);
+  });
   it("links an occupation on neither list to its jobs: it has no page (OCC1)", () => {
     const care = html(<HomeView data={full({ occupations: { ok: true, data: [occ("6145", "Carers", "other")] } })} />);
     expect(care).toContain('href="/jobs?occupationCode=6145"');

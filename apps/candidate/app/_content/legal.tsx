@@ -60,7 +60,7 @@ export function LegalView({ purpose, text, signedIn }: { purpose: Purpose; text:
                 {day && <span>Published {day}</span>}
               </p>
             )}
-            {text ? <Body text={text.body} className="mt-6 text-body" /> : <div className="mt-6"><Notice kind="info" title="Not published yet">This text has not been published yet. If you need it now, send us a message from the <A href="/help" className="underline underline-offset-2">help page</A>.</Notice></div>}
+            {text ? <Body text={text.body} className="mt-6 text-body" short /> : <div className="mt-6"><Notice kind="info" title="Not published yet">This text has not been published yet. If you need it now, send us a message from the <A href="/help" className="underline underline-offset-2">help page</A>.</Notice></div>}
           </article>
         </div>
       </div>

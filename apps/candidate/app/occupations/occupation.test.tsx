@@ -4,7 +4,8 @@ import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { NOW, card } from "../jobs/test-fixtures";
 import { occupationJobsPath } from "../../lib/paths";
-import { OccupationView, headingOf, titleOf, type OccupationData } from "./occupation-view";
+import { REGISTRATION_BODIES } from "@portal/rules";
+import { OccupationView, headingOf, shortName, titleOf, type OccupationData } from "./occupation-view";
 
 vi.mock("server-only", () => ({}));
 
@@ -13,7 +14,7 @@ const occ = (o: Partial<OccupationData> = {}): OccupationData => ({
   minimums: { withDegree: 41111, recentGraduate: 37222, graduateMonths: 12, withoutDegreeOrNotListed: 69333, minContractMonths: 24, basedOnWeekHours: 39 },
   jobs: { jobs: [card({ id: "1", title: "Ward Nurse" }), card({ id: "2", title: "Theatre Nurse", badge: "sponsor_confirmed" })], count: { n: 2, more: false }, signInForMore: false },
   quota: "none", text: null, rulesCheckedOn: "2026-11-12",
-  registration: { status: "required", body: { id: "nmbi", name: "Nursing Board", url: "https://nmbi.example/", readOn: "2026-11-19" }, line: "Register first.", steps: ["Apply", "Wait", "Register"], degreeNote: "For nurses, a degree accepted by the board." }, ...o,
+  registration: { status: "required", body: { id: "nmbi", name: "Nursing and Midwifery Board of Ireland (NMBI)", url: "https://nmbi.example/", readOn: "2026-11-19" }, line: "Register first.", steps: ["Apply", "Wait", "Register"], degreeNote: "For nurses, a degree accepted by the board." }, ...o,
 });
 const view = (o: Partial<Parameters<typeof OccupationView>[0]> = {}) => html(<OccupationView occupation={occ()} name="Nurses" now={NOW} path="/occupations/nurses" signedIn={false} {...o} />);
 
@@ -37,6 +38,12 @@ describe("a listed occupation", () => {
     expect(h.match(/<ol[^>]*aria-label="How to register[\s\S]*?<\/ol>/)![0].match(/<li /g)).toHaveLength(3);
     expect(h).toContain("For nurses, a degree accepted by the board.");
     expect(h).toContain('href="https://nmbi.example/"');
+  });
+  it("names each registration body in its pill, never by its id (Figma BUG page: MEDICAL_COUNCIL)", () => {
+    expect(Object.values(REGISTRATION_BODIES).map((b) => shortName(b.name))).toEqual(["NMBI", "Medical Council", "CORU", "PHECC", "PSI"]);
+    const m = view({ occupation: occ({ registration: { ...occ().registration!, body: { id: "medical_council", name: "Medical Council", url: "https://mc.example/", readOn: "2026-11-19" } } }) });
+    expect(m).toContain(">Medical Council<");
+    expect(m).not.toContain("MEDICAL_COUNCIL");
   });
   it("links to the search for the code, with the job count from the read", () => {
     expect(h).toContain(`href="${occupationJobsPath("2231")}"`);
@@ -74,7 +81,10 @@ describe("the other states", () => {
     for (const t of ["Salary minimums for this occupation", "Permit notes", "Registration body"]) expect(h).not.toContain(t);
   });
   it("no live job is said in words", () => {
-    expect(view({ occupation: occ({ jobs: { jobs: [], count: { n: 0, more: false }, signInForMore: false } }) })).toContain("There are no live jobs for this occupation right now.");
+    const h = view({ occupation: occ({ listStatus: "ineligible", minimums: null, jobs: { jobs: [], count: { n: 0, more: false }, signInForMore: false } }) });
+    expect(h).toContain("There are no live jobs for this occupation right now.");
+    expect(h).toContain("There are no live jobs for it right now.");
+    for (const t of ["See 0 jobs", "Below are the live jobs"]) expect(h).not.toContain(t); // Figma BUG page: "0 jobs?" on /occupations/chefs
   });
   it("the visitor limit shows the sign-in box", () => {
     const h = view({ occupation: occ({ jobs: { jobs: Array.from({ length: 6 }, (_, i) => card({ id: String(i) })), count: { n: 30, more: false }, signInForMore: true } }) });
