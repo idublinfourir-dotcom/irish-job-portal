@@ -213,4 +213,10 @@ describe("the legal pages", () => {
     expect(html(<LegalView purpose="cookie_policy" signedIn text={null} />)).not.toContain("data-join");
     for (const href of ["/terms", "/privacy", "/cookies", "/employer-acceptable-use", "/data-retention"]) expect(h).toContain(`href="${href}"`);
   });
+  it("the five texts are wrapping chips below lg and the side list from lg (Figma BUG page, frame 682-1199)", () => {
+    const nav = html(<LegalView purpose="cookie_policy" signedIn text={null} />).match(/<nav aria-label="Legal documents"[\s\S]*?<\/nav>/)![0];
+    expect(nav).toMatch(/^<nav [^>]*class="flex flex-wrap gap-2 lg:flex-col lg:flex-nowrap[^"]*lg:bg-sand/);
+    expect(nav.match(/<a [^>]*class="[^"]*rounded-pill border [^"]*lg:border-0/g)).toHaveLength(5);
+    expect(nav).toMatch(/<a [^>]*aria-current="page"[^>]*class="[^"]*border-deep-green bg-deep-green[^"]*"[^>]*>Cookie policy</);
+  });
 });
