@@ -36,6 +36,15 @@ describe("act: the button and its answers", () => {
     expect(v({ done: "Done. 2 open sessions ended." })).toMatch(/2 open sessions ended/);
     expect(v({}, { confirm: undefined })).not.toMatch(/<dialog/);
   });
+  it("the accounts dialog shows whose login it is: name, email and hold, as text (Figma admin bugs, frame 725-35)", () => {
+    const who = v({ asking: true, who: { name: "Fake <b>Aoife</b> Byrne", email: "fake.aoife@example.test", state: "active" } }, { look: "look_candidate" });
+    expect(who).toMatch(/<dl data-who[\s\S]*Name[\s\S]*Fake &lt;b&gt;Aoife&lt;\/b&gt; Byrne[\s\S]*fake\.aoife@example\.test[\s\S]*>Active</);
+    expect(who.indexOf("data-who")).toBeLessThan(who.indexOf("Sure?"));
+    expect(v({ asking: true, who: { name: "x", email: "y", state: "held" } })).toMatch(/On hold \(suspended or blocked\)/);
+    expect(v({ asking: true, who: { name: "x", email: "y", state: "deleted" } })).toMatch(/cannot sign in/);
+    expect(v({ asking: true })).not.toMatch(/data-who/);
+    noMarkup(who);
+  });
   it("reauth_required offers a sign in that comes back to this page; any other error does not", () => {
     const re = html(<ErrorNote error={{ code: "reauth_required", text: "For safety, sign in again to do this." }} here="/accounts" />);
     expect(re).toMatch(/href="\/sign-in\?again=1(&amp;|&)next=%2Faccounts"/);

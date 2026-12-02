@@ -18,6 +18,19 @@ function Text({ line }: { line: Line }) {
 const Lines = ({ lines }: { lines: Line[] }) => lines.map((l, i) => <Fragment key={i}>{i > 0 && <br />}<Text line={l} /></Fragment>);
 
 /**
+ * Below sm each table row is a card (Figma BUG page frame 682-1199, "admin bugs" frame 725-33): the first cell (`title`) its heading, every other cell
+ * (`cell`) under its column name, which the cell carries as data-label. Body tables and the staff audit log use it.
+ */
+export const CARD_ROWS = {
+  table: "max-sm:block",
+  head: "max-sm:sr-only",
+  body: "max-sm:flex max-sm:flex-col max-sm:gap-3",
+  row: "max-sm:flex max-sm:flex-col max-sm:gap-3 max-sm:rounded-2xl max-sm:border max-sm:bg-sand max-sm:p-4",
+  title: "max-sm:p-0 max-sm:border-b max-sm:border-line max-sm:pb-3 max-sm:font-semibold max-sm:text-ink",
+  cell: "max-sm:p-0 max-sm:text-ink max-sm:before:mb-0.5 max-sm:before:block max-sm:before:text-[11px] max-sm:before:uppercase max-sm:before:tracking-wide max-sm:before:text-muted max-sm:before:content-[attr(data-label)]",
+};
+
+/**
  * `toc`: an "On this page" list of the section headings, when there are two or more (guides). `short` (legal texts, Figma frame 682-1199): an opening
  * "The short version" section sits in a peach card, up to the next section heading.
  */
@@ -53,15 +66,15 @@ function block(b: ReturnType<typeof parseBody>[number], i: number) {
     case "ol": return <ol key={i} className="flex list-decimal flex-col gap-1.5 pl-6">{b.items.map((l, j) => <li key={j}><Text line={l} /></li>)}</ol>;
     case "callout": return <div key={i} role="note" className="rounded-bento border-l-4 border-deep-green bg-pale-green px-5 py-4 text-ink"><Lines lines={b.lines} /></div>;
     case "table":
-      // Below sm (Figma BUG page, frame 682-1199) each row is a card: the first cell its title, every other cell under its column name (data-label).
+      // Below sm each row is a card (CARD_ROWS).
       return (
         <div key={i} className="overflow-x-auto">
-          <table className="w-full text-left text-ui max-sm:block">
-            <thead className="max-sm:sr-only"><tr className="border-b border-line">{b.head.map((c, j) => <th key={j} scope="col" className="px-3 py-2 font-semibold text-ink"><Text line={c} /></th>)}</tr></thead>
-            <tbody className="max-sm:flex max-sm:flex-col max-sm:gap-3">{b.rows.map((r, j) => (
-              <tr key={j} className="border-b border-line max-sm:flex max-sm:flex-col max-sm:gap-3 max-sm:rounded-2xl max-sm:border max-sm:bg-sand max-sm:p-4">
+          <table className={`w-full text-left text-ui ${CARD_ROWS.table}`}>
+            <thead className={CARD_ROWS.head}><tr className="border-b border-line">{b.head.map((c, j) => <th key={j} scope="col" className="px-3 py-2 font-semibold text-ink"><Text line={c} /></th>)}</tr></thead>
+            <tbody className={CARD_ROWS.body}>{b.rows.map((r, j) => (
+              <tr key={j} className={`border-b border-line ${CARD_ROWS.row}`}>
                 {r.map((c, k) => (
-                  <td key={k} data-label={k ? b.head[k]?.map((p) => p.text).join("") : undefined} className={`px-3 py-2 max-sm:p-0 ${k ? "max-sm:text-ink max-sm:before:mb-0.5 max-sm:before:block max-sm:before:text-[11px] max-sm:before:uppercase max-sm:before:tracking-wide max-sm:before:text-muted max-sm:before:content-[attr(data-label)]" : "max-sm:border-b max-sm:border-line max-sm:pb-3 max-sm:font-semibold max-sm:text-ink"}`}><Text line={c} /></td>
+                  <td key={k} data-label={k ? b.head[k]?.map((p) => p.text).join("") : undefined} className={`px-3 py-2 ${k ? CARD_ROWS.cell : CARD_ROWS.title}`}><Text line={c} /></td>
                 ))}
               </tr>
             ))}</tbody>

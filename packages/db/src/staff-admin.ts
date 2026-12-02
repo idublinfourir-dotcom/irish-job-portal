@@ -299,3 +299,27 @@ export async function setLoginHold(db: Db, staff: string, pool: HoldPool, userId
     return { sessionsEnded: ended };
   });
 }
+
+// Whose login an id is, shown before an administrator holds or lifts it (Figma "admin bugs", frame 725-35; the engineer chose it 2 Dec 2026). Every look is a
+// staff view of personal data: one data_access audit row, a candidate's with the candidate as its subject (whose data was seen); an erasure replaces the id
+// in it as in every audit row about them (private.audit_pseudonymise).
+// `state`: deleted (deleted_at set: erased or asked to be, no sign-in) before held (suspended, blocked) before active. A portal status of null is not blocked.
+const WHO = {
+  candidate: "select name, email, case when deleted_at is not null then 'deleted' when suspended_at is not null then 'held' else 'active' end as state from candidate_user where id = $1",
+  portal: "select name, email, case when deleted_at is not null then 'deleted' when status is not distinct from 'blocked' then 'held' else 'active' end as state from portal_user where id = $1",
+} as const;
+export type LoginState = "active" | "held" | "deleted";
+const LOOKED =
+  "insert into audit_event(kind, actor_staff_user_id, role_in_force, action, object_type, object_id, subject_candidate_user_id, source) " +
+  "values ('data_access', $1, 'administrator', 'account.look', $2, $3, $4, 'panel')";
+
+/** The name, email and state of one login of a pool. Administrators only. Refuses bad_user_id and not_found (nothing is logged for an unknown id). */
+export async function lookLogin(db: Db, staff: string, pool: HoldPool, userId: string): Promise<{ name: string; email: string; state: LoginState }> {
+  if (!validStaffId(userId)) throw new QueueRefused("bad_user_id");
+  return inTransaction(db, staff, async (c) => {
+    const who = (await c.query<{ name: string; email: string; state: LoginState }>(WHO[pool], [userId])).rows[0];
+    if (!who) throw new QueueRefused("not_found");
+    await c.query(LOOKED, [staff, `${pool}_user`, userId, pool === "candidate" ? userId : null]);
+    return who;
+  });
+}

@@ -22,11 +22,17 @@ export type ActProps = {
   /** When set, a dialog says this first and the action runs on its button. */
   confirm?: string; /** The address of this page (path and query), where a fresh sign-in comes back to. */ here: string;
   /** Where to go after the action worked (the list, when the item is gone). */ leave?: string;
+  /** With `confirm` (the accounts page): first the route's `look` action ({ action, userId }) is asked whose login the typed id is, and the dialog shows it. */
+  look?: string;
 };
-export type ActState = { pending: boolean; asking: boolean; error?: { code: string; text: string }; done?: string };
+export type Who = { name: string; email: string; state: "active" | "held" | "deleted" };
+const STATE: Record<Who["state"], string> = { active: "Active", held: "On hold (suspended or blocked)", deleted: "Deleted, or asked to be: cannot sign in" };
+export type ActState = { pending: boolean; asking: boolean; error?: { code: string; text: string }; done?: string; who?: Who };
 export type ActHandlers = { onSubmit: (e: FormEvent<HTMLFormElement>) => void; onConfirm: () => void; onCancel: () => void };
 
 export const signInAgain = (here: string) => `/sign-in?again=1&next=${encodeURIComponent(here)}`;
+/** A look at an id no login of that kind has (the queue wording of not_found does not fit there). */
+export const NO_LOGIN = "No login of this kind has that id. Check it against the report or case.";
 
 export function ErrorNote({ error, here }: { error: { code: string; text: string }; here: string }) {
   return (
@@ -56,6 +62,13 @@ export function ActView({ p, s, h }: { p: ActProps; s: ActState; h: ActHandlers 
       <Button type="submit" variant={p.variant ?? "primary"} disabled={s.pending} className="self-start whitespace-normal!">{p.label}</Button>
       {p.confirm !== undefined && (
         <Dialog open={s.asking} onClose={h.onCancel} title={`${p.label}?`}>
+          {s.who && (
+            <dl data-who className="mb-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-card bg-sand p-4 text-small">
+              <dt className="text-muted">Name</dt><dd className="font-semibold [overflow-wrap:anywhere]">{s.who.name}</dd>
+              <dt className="text-muted">Email</dt><dd className="[overflow-wrap:anywhere]">{s.who.email}</dd>
+              <dt className="text-muted">Now</dt><dd>{STATE[s.who.state]}</dd>
+            </dl>
+          )}
           <p className="mb-4">{p.confirm}</p>
           {s.error && <ErrorNote error={s.error} here={p.here} />}
           <div className="mt-4 flex gap-2">
@@ -90,15 +103,30 @@ export function Act(p: ActProps) {
     const r = await postJson(p.url, bodyOf(p.fixed, p.fields ?? [], new FormData(el)));
     if (!r.ok) return set((o) => ({ ...o, pending: false, error: { code: r.error, text: staffWords(r.error, r.status, r.stage) } }));
     const n = r.body.sessionsEnded;
-    set({ pending: false, asking: false, done: typeof n === "number" ? `Done. ${n} open ${n === 1 ? "session" : "sessions"} ended.` : "Done." });
+    set({ pending: false, asking: false, done: typeof n === "number" ? `Done. ${n} open ${n === 1 ? "session" : "sessions"} ended.` : "Done." }); // a fresh state: the shown login goes too
     el.reset();
     if (p.leave) router.replace(p.leave);
     router.refresh();
   }
+  /** Whose login the typed id is (the `look` action); an unknown id stops here with the route's answer, and no dialog opens. */
+  async function ask(el: HTMLFormElement, look: string) {
+    set((o) => ({ ...o, pending: true, error: undefined, done: undefined, who: undefined }));
+    const r = await postJson(p.url, { action: look, userId: String(new FormData(el).get("userId") ?? "").trim() });
+    if (!r.ok) return set((o) => ({ ...o, pending: false, error: { code: r.error, text: r.error === "not_found" ? NO_LOGIN : staffWords(r.error, r.status, r.stage) } }));
+    const { name, email, state } = r.body;
+    if (typeof name !== "string" || typeof email !== "string" || !(typeof state === "string" && state in STATE)) return set((o) => ({ ...o, pending: false, error: { code: "bad_answer", text: staffWords("bad_answer", 500) } }));
+    set((o) => ({ ...o, pending: false, asking: true, who: { name, email, state: state as Who["state"] } }));
+  }
   const h: ActHandlers = {
-    onSubmit: (e) => { e.preventDefault(); setForm(e.currentTarget); if (p.confirm !== undefined) set((o) => ({ ...o, asking: true, error: undefined })); else void send(e.currentTarget); },
+    onSubmit: (e) => {
+      e.preventDefault();
+      setForm(e.currentTarget);
+      if (p.confirm === undefined) void send(e.currentTarget);
+      else if (p.look) void ask(e.currentTarget, p.look);
+      else set((o) => ({ ...o, asking: true, error: undefined }));
+    },
     onConfirm: () => form && void send(form),
-    onCancel: () => set((o) => ({ ...o, asking: false, error: undefined })),
+    onCancel: () => set((o) => ({ ...o, asking: false, error: undefined, who: undefined })),
   };
   return <ActView p={p} s={s} h={h} />;
 }

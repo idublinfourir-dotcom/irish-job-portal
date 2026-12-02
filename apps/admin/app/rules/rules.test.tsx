@@ -97,6 +97,7 @@ describe("/rules", () => {
     const list = page({ tab: "critical", who: EDITOR, upcoming: [{ ...NEXT, kind: "critical_skills_list", data: [] }] }); expect(list).toMatch(/max="2026-12-31"/);
   });
   it("only a rules data editor sees the forms", () => {
+    expect(page({ tab: "critical", who: EDITOR })).toMatch(/<button type="button"[^>]*class="[^"]*text-error[^"]*">Remove</); // red, as the Figma admin bugs frame 725-32 asks
     expect(page({ who: EDITOR })).toMatch(/Add a future value/);
     expect(page({ who: ADMIN })).not.toMatch(/Add a future value/); // an administrator confirms; it does not stand in for the editor
     for (const tab of ["critical", "ineligible", "scales"] as const) {

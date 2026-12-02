@@ -17,6 +17,14 @@ const page = (o: O = {}) => html(<Audit events={[row()]} filters={{}} isAdmin={f
 const clean = (t: string) => expect(t).not.toMatch(/[\u2013\u2014]|undefined|\[object|Launch B|Sample/);
 
 describe("the rows", () => {
+  it("below sm each row is a card with its column names, and a name wraps only between words (Figma admin bugs, frame 725-33)", () => {
+    const p = page();
+    for (const l of ["Who", "Action", "Object", "Before → after"]) expect(p).toContain(`data-label="${l}"`);
+    expect(p).toContain("sm:min-w-[44rem]");
+    expect(p).not.toMatch(/ min-w-\[44rem\]/);
+    expect(p).toMatch(/<span class="break-words">Fake Dara<\/span>/);
+    expect(p).toContain("max-sm:rounded-2xl");
+  });
   it("shows when, who, action, object and before to after", () => {
     const p = page();
     expect(p).toMatch(/09 Nov 10:58/);

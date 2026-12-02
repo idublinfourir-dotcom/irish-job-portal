@@ -195,7 +195,7 @@ export function ListEditor({ kind, rows, today, last, canEdit, back }: ListEdito
                 {canEdit && (
                   <td className="whitespace-nowrap px-3 py-2">
                     <Button type="button" variant="chip" onClick={() => open(i)}>Edit<span className="sr-only"> {String(cells(kind, r)[0])}</span></Button>{" "}
-                    <Button type="button" variant="chip" onClick={() => { p.reset(); setRemoving(i); }}>Remove<span className="sr-only"> {String(cells(kind, r)[0])}</span></Button>
+                    <Button type="button" variant="danger" size="sm" onClick={() => { p.reset(); setRemoving(i); }}>Remove<span className="sr-only"> {String(cells(kind, r)[0])}</span></Button>
                   </td>
                 )}
               </tr>

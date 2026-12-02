@@ -59,7 +59,7 @@ export function Team({ staff, pending, meId }: { staff: StaffRow[]; pending: Pen
               {s.roles.map((r) => (
                 <span key={r} className="inline-flex items-center gap-1">
                   {r === "administrator" ? <span className="inline-flex min-h-[30px] items-center rounded-pill bg-ink px-3.5 text-small font-medium text-white">{roleLabel(r)}</span> : <Pill tone="lilac" className="min-h-[30px]">{roleLabel(r)}</Pill>}
-                  <PostButton url="/api/staff" body={{ action: "remove_role", staffId: s.id, role: r }} label="Remove" what={roleLabel(r)} variant="chip" back={BACK} disabled={r === "administrator" && lastAdmin}
+                  <PostButton url="/api/staff" body={{ action: "remove_role", staffId: s.id, role: r }} label="Remove" what={roleLabel(r)} variant="danger" back={BACK} disabled={r === "administrator" && lastAdmin}
                     confirm={{ title: "Remove this role?", text: `${s.name} loses the ${roleLabel(r)} role at once.`, button: "Remove" }} />
                 </span>
               ))}

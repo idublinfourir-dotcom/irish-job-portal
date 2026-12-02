@@ -7,18 +7,19 @@ import { SignOut } from "./sign-out";
 import { Notice } from "./display";
 import type { ReactNode } from "react";
 import { adminLinks, portalLinks, type AdminRole, type NavIcon, type PortalRole } from "./nav-links";
-import { NavItem } from "./nav-item";
+import { NavItem, SectionsMenu } from "./nav-item";
 
 type Link = { label: string; href: string; icon: NavIcon };
 type Group = { title?: string; links: Link[] };
 
 // The staff sidebar is frame ND1's (light, the current link a lilac pill), the portal's is NE2's and E20's (dark, the current link a green pill).
+// Both are 17.2rem wide: at ND1's 14.8rem "Reports and strikes" and its count did not fit (Figma "admin bugs", frame 725-37).
 const ITEM = { base: "flex min-h-11 shrink-0 items-center gap-3 rounded-pill px-4 text-[14px] font-medium", on: "bg-lilac text-ink", off: "text-ink hover:bg-hover-light" };
 const DARK_ITEM = { base: "flex min-h-12 shrink-0 items-center gap-3 rounded-pill px-4 text-ui font-medium", on: "bg-deep-green text-white", off: "text-white hover:bg-ink-hover" };
 
 /**
  * One frame for the portal and the admin: a floating rounded sidebar, a bar above the page (`top`), the page, `footer`. Small screens: the sidebar is a block
- * on top and its links a row you scroll sideways, so it needs no script. `dark` is the portal look.
+ * on top and its links open from a Menu button (SectionsMenu). `dark` is the portal look.
  */
 function Sidebar({ brand, chip, groups, counts = {}, current, dark, top, footer, children }: { brand: ReactNode; chip?: ReactNode; groups: Group[]; counts?: Record<string, number | undefined>; current?: string; dark?: boolean; top?: ReactNode; footer?: ReactNode; children: ReactNode }) {
   const item = dark ? DARK_ITEM : ITEM;
@@ -26,22 +27,19 @@ function Sidebar({ brand, chip, groups, counts = {}, current, dark, top, footer,
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <A href="#main" className="sr-only focus:not-sr-only focus:p-3">Skip to content</A>
-      <aside data-slide-in className={cx("relative m-3 overflow-hidden rounded-bento md:sticky md:top-3 md:h-[calc(100vh-1.5rem)] md:shrink-0 md:self-start md:overflow-y-auto", dark ? "bg-ink text-white md:w-[17.2rem]" : "bg-sand md:w-[14.8rem]")}>
+      <aside data-slide-in className={cx("relative m-3 overflow-hidden rounded-bento md:sticky md:top-3 md:h-[calc(100vh-1.5rem)] md:shrink-0 md:w-[17.2rem] md:self-start md:overflow-y-auto", dark ? "bg-ink text-white" : "bg-sand")}>
         {dark && <span aria-hidden="true" data-ring className="pointer-events-none absolute -right-14 bottom-32 hidden size-44 rounded-pill border-[1.1rem] border-deep-green md:block" />}
-        <div className="px-4 pb-2 pt-5">
-          {brand}
-          {chip}
-        </div>
-        <nav aria-label="Sections" className="relative flex gap-x-1 gap-y-4 overflow-x-auto px-3 pb-4 pt-1 md:flex-col md:overflow-visible">
+        <SectionsMenu dark={dark} brand={brand} chip={chip}>
           {groups.map((g, i) => (
-            <div key={g.title ?? i} className="flex gap-1 md:flex-col" role={g.title ? "group" : undefined} aria-label={g.title}>
-              {g.title && <p className="hidden px-4 pb-1 pt-2 text-small text-muted md:block">{g.title}</p>}
+            <div key={g.title ?? i} className="flex flex-col gap-1" role={g.title ? "group" : undefined} aria-label={g.title}>
+              {g.title && <p className="px-4 pb-1 pt-2 text-small text-muted">{g.title}</p>}
               {g.links.map((l) => (
                 <NavItem key={l.href} href={l.href} current={current} among={all} {...item}>
                   <Icon name={l.icon} size={18} className="shrink-0" />
-                  <span className="flex-1 whitespace-nowrap">{l.label}</span>
+                  {/* A long label wraps, so its count is never cut off by the sidebar's edge (Figma "admin bugs", frame 725-37). */}
+                  <span className="min-w-0 flex-1">{l.label}</span>
                   {counts[l.label] !== undefined && (
-                    <span data-count className={cx("rounded-pill px-2 text-caption font-semibold leading-6", dark ? "bg-ink-hover text-white" : "bg-lilac text-ink")}>
+                    <span data-count className={cx("shrink-0 rounded-pill px-2 text-caption font-semibold leading-6", dark ? "bg-ink-hover text-white" : "bg-lilac text-ink")}>
                       {counts[l.label]}
                     </span>
                   )}
@@ -49,7 +47,7 @@ function Sidebar({ brand, chip, groups, counts = {}, current, dark, top, footer,
               ))}
             </div>
           ))}
-        </nav>
+        </SectionsMenu>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         {top}
@@ -176,8 +174,9 @@ export function AdminShell({ roles, name, counts, current, children }: { roles: 
           <form action="/search" method="get" role="search" className="flex min-w-60 flex-1 items-center gap-2 text-muted sm:max-w-md">
             <Icon name="search" size={18} />
             <label className="sr-only" htmlFor="staff-search">Search employers, jobs, cases and CRO numbers</label>
-            <input id="staff-search" type="search" name="q" required maxLength={200} placeholder="Search employers, jobs, cases, CRO numbers" className="min-h-11 w-full rounded-pill bg-transparent px-1 text-small text-ink placeholder:text-faint" />
-            <button type="submit" className="sr-only">Search</button>
+            <input id="staff-search" type="search" name="q" required maxLength={200} placeholder="Search employers, jobs, cases, CRO numbers" className="min-h-11 w-full min-w-0 rounded-pill bg-transparent px-1 text-small text-ink placeholder:text-faint" />
+            {/* A visible button (Figma "admin bugs", frame 725-31): a phone has no other sign the box can be sent. */}
+            <Button type="submit" variant="dark" size="md" className="shrink-0">Search</Button>
           </form>
           <div className="flex items-center gap-3">
             <p className="shrink-0 whitespace-nowrap rounded-pill bg-ink px-3 py-1.5 text-small font-semibold text-white">Internal, staff only</p>
