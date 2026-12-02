@@ -798,7 +798,11 @@ paths:
         own rows winning every clash (and the caps of 200 saved jobs and 10 alerts kept); its profile and CV move only when the kept account has
         none. Then the dropped account is erased as a data request erases it, and its stored files are removed. The kept account gets one
         notice and one email; one audit row names both accounts and both administrators. `merge_refuse`: a different administrator refuses,
-        or the proposer withdraws. The Origin header must be the admin app's origin.
+        or the proposer withdraws. `look_candidate` and `look_portal` (2 Dec 2026, Figma "admin bugs" frame 725-35): whose login `userId` is,
+        shown before a hold or lift: its name, email and state now (`deleted`: erased or asked to be; `held`: candidate suspended or portal
+        blocked; else `active`). Nothing changes; every
+        look writes one `data_access` audit row (account.look), a candidate's with the candidate as its subject. An unknown id is 404
+        `not_found` and logs nothing. The Origin header must be the admin app's origin.
       security: [{ staffSession: [] }]
       x-roles: [administrator]
       x-rate-limit: none
@@ -829,10 +833,16 @@ paths:
                   properties:
                     action: { type: string, enum: [merge_confirm, merge_refuse] }
                     requestId: { $ref: '#/components/schemas/Id' }
+                - type: object
+                  additionalProperties: false
+                  required: [action, userId]
+                  properties:
+                    action: { type: string, enum: [look_candidate, look_portal] }
+                    userId: { $ref: '#/components/schemas/LoginId' }
             example: { action: suspend_candidate, userId: 'q8Hn2LxV0aB7cD9eF1gH3iJ5kL7mN9oP', reason: fake_documents }
       responses:
         '200':
-          description: "A hold or lift: the sessions ended (0 on a lift). `merge_propose`: the request id. `merge_confirm`: both accounts, the rows moved and the stored files removed. `merge_refuse`: `{ ok: true }`."
+          description: "A hold or lift: the sessions ended (0 on a lift). `merge_propose`: the request id. `merge_confirm`: both accounts, the rows moved and the stored files removed. `merge_refuse`: `{ ok: true }`. A look: the login's name, email and state."
           content:
             application/json:
               schema:
@@ -877,6 +887,14 @@ paths:
                     required: [ok]
                     properties:
                       ok: { const: true }
+                  - type: object
+                    additionalProperties: false
+                    required: [ok, name, email, state]
+                    properties:
+                      ok: { const: true }
+                      name: { type: string }
+                      email: { type: string }
+                      state: { type: string, enum: [active, held, deleted] }
               example: { ok: true, sessionsEnded: 2 }
         '400':
           description: "`bad_body`: not one JSON object, an unknown or missing field, or over 300 characters. `bad_action`: unknown action. `bad_user_id`: not a login id. `bad_reason`: not a reason code. `bad_request_id`: not an id. `same_account`: keep and drop are the same."

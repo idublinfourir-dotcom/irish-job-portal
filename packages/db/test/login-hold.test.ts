@@ -5,6 +5,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "./db";
 import { fixtures } from "./fixtures";
+import { loadSpec, replyProblems } from "./openapi";
 import { counted, median, ROLE_NAMES, staffHarness, type Route } from "./staff-routes-harness";
 
 vi.setConfig({ testTimeout: 120000, hookTimeout: 60000 });
@@ -120,6 +121,86 @@ describe("who may not", () => {
     await h.no(call("ad1", { action: "suspend_candidate", userId: c, reason: "x" }, { length: "100000" }), 400, "bad_body");
     expect(await one("select suspended_at from candidate_user where id = $1", [c])).toEqual({ suspended_at: null });
     expect(await audits(c)).toEqual([]);
+  });
+});
+
+// Figma "admin bugs" frame 725-35 (2 Dec 2026): before a hold or lift the dialog shows whose login the id is. Each look is a staff view of personal data.
+describe("whose login it is (look_candidate, look_portal)", () => {
+  const look = (who: string | null, pool: "candidate" | "portal", userId: string, o: Parameters<typeof h.call>[4] = {}) => call(who, { action: `look_${pool}`, userId }, o);
+  const looks = (user: string) => su.query("select kind, action, actor_staff_user_id a, role_in_force, object_type, subject_candidate_user_id s, source from audit_event where object_id = $1 order by id", [user]).then((r) => r.rows);
+  it("a candidate: name, email and hold, one data_access row with the candidate as subject, and the hold shows after a suspend", async () => {
+    const c = await F.cand();
+    const row = await one("select name, email from candidate_user where id = $1", [c]);
+    const first = await h.ok(look("ad1", "candidate", c));
+    expect(first).toEqual({ ok: true, name: row.name, email: row.email, state: "active" });
+    expect(replyProblems(loadSpec("admin"), "post", "/api/accounts", 200, first)).toEqual([]);
+    await h.ok(act("ad1", "suspend_candidate", c));
+    expect((await h.ok(look("ad1", "candidate", c))).state).toBe("held");
+    const rows = (await looks(c)).filter((r) => r.action === "account.look");
+    expect(rows).toEqual([1, 2].map(() => ({ kind: "data_access", action: "account.look", a: h.staff.ad1, role_in_force: "administrator", object_type: "candidate_user", s: c, source: "panel" })));
+  });
+  it("a portal login: name, email, blocked after a block; no candidate subject; the pools stay apart", async () => {
+    const p = await F.portal(), c = await F.cand();
+    const row = await one("select name, email from portal_user where id = $1", [p]);
+    expect(await h.ok(look("ad1", "portal", p))).toEqual({ ok: true, name: row.name, email: row.email, state: "active" });
+    await h.ok(act("ad1", "block_portal", p));
+    expect((await h.ok(look("ad1", "portal", p))).state).toBe("held");
+    expect((await looks(p)).filter((r) => r.action === "account.look").map((r) => [r.object_type, r.s])).toEqual([["portal_user", null], ["portal_user", null]]);
+    await h.no(look("ad1", "portal", c), 404, "not_found");
+    await h.no(look("ad1", "candidate", p), 404, "not_found");
+  });
+  it("a deleted login reads deleted, before any hold (it cannot sign in either way); the replies fit the spec; a portal status is never empty", async () => {
+    const gone = await F.cand({ deleted: new Date(), suspended: new Date() }), p = await F.portal(), q = await F.portal();
+    await expect(su.query("update portal_user set status = null where id = $1", [p])).rejects.toThrow(/not-null/);
+    await su.query("update portal_user set deleted_at = now(), status = 'blocked' where id = $1", [q]);
+    const spec = loadSpec("admin");
+    for (const [pool, id, state] of [["candidate", gone, "deleted"], ["portal", p, "active"], ["portal", q, "deleted"]] as const) {
+      const x = await h.ok(look("ad1", pool, id));
+      expect(x.state, id).toBe(state);
+      expect(replyProblems(spec, "post", "/api/accounts", 200, x)).toEqual([]);
+    }
+  });
+  it("an unknown id is not_found and logs nothing; nobody but a fresh administrator may look, and a refusal logs nothing", async () => {
+    const c = await F.cand();
+    const ghost = "Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp";
+    const x = await look("ad1", "candidate", ghost);
+    expect([x.status, x.json.error]).toEqual([404, "not_found"]);
+    expect(replyProblems(loadSpec("admin"), "post", "/api/accounts", 404, x.json)).toEqual([]);
+    expect(await looks(ghost)).toEqual([]);
+    for (const r of ROLE_NAMES) if (r !== "administrator") await h.no(look(`only_${r}`, "candidate", c), 403, "not_administrator");
+    await h.no(look("gone", "candidate", c), 401, "not_active");
+    await h.no(look(null, "candidate", c), 401, "no_session");
+    await h.no(look(null, "candidate", c, { cookie: "better-auth.session_token=forged" }), 401, "no_session");
+    await h.no(look("ad1", "candidate", c, { origin: "https://evil.example" }), 403, "bad_origin");
+    await h.no(look("ad1", "candidate", c, { origin: null }), 403, "bad_origin");
+    await h.makeStaff("stale", ["administrator"]);
+    await su.query("update staff_session set created_at = now() - interval '11 minutes' where user_id = $1", [h.staff.stale]);
+    await h.no(look("stale", "candidate", c), 403, "reauth_required");
+    expect(await looks(c)).toEqual([]);
+  });
+  it("hostile bodies: wrong types, long and SQL ids, a reason or any other field, a missing id; nothing logged", async () => {
+    const c = await F.cand();
+    const bad: [unknown, number, string][] = [
+      [{ action: "look_candidate", userId: 5 }, 400, "bad_user_id"],
+      [{ action: "look_candidate", userId: ["x"] }, 400, "bad_user_id"],
+      [{ action: "look_candidate", userId: "a".repeat(65) }, 400, "bad_user_id"],
+      [{ action: "look_candidate", userId: "x' or '1'='1" }, 400, "bad_user_id"],
+      [{ action: "look_candidate", userId: "<script>x</script>" }, 400, "bad_user_id"],
+      [{ action: "look_candidate" }, 400, "bad_user_id"],
+      [{ action: "look_candidate", userId: c, reason: "fake_documents" }, 400, "bad_body"],
+      [{ action: "look_candidate", userId: c, email: "x@example.test" }, 400, "bad_body"],
+      [{ action: "look_staff", userId: c }, 400, "bad_action"],
+    ];
+    for (const [body, status, error] of bad) await h.no(call("ad1", body), status, error);
+    expect(await looks(c)).toEqual([]);
+  });
+  it("budget: requireStaff 2, begin, role check, the read, the audit row, commit = 7 statements", async () => {
+    const c = await F.cand();
+    const [, n] = await counted(() => h.ok(look("ad1", "candidate", c)));
+    expect(n).toBe(7);
+    const ms = await median(() => h.ok(look("ad1", "candidate", c)));
+    console.log(`accounts look: ${n} statements, median ${ms.toFixed(1)} ms`);
+    expect(ms).toBeLessThanOrEqual(BUDGET.ms);
   });
 });
 

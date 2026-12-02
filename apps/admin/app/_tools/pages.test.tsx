@@ -33,6 +33,19 @@ describe("settings", () => {
     { key: "draft_job", value: 12, unit: "months", is_guess: true, solicitor_confirmed_at: null, updated_at: "2026-11-01 09:30:00.123456+00" },
     { key: "visitor_limit", value: null, unit: "count", is_guess: false, solicitor_confirmed_at: "2026-11-10 09:00:00+00", updated_at: "2026-11-02 09:30:00+00" },
   ];
+  it("a filter shows only the settings marked A guess, with the counts; the open filter is marked (Figma admin bugs, frame 725-39)", () => {
+    const all = html(<Settings settings={list} pending={[]} meId="me" />);
+    expect(all).toMatch(/<a aria-current="true"[^>]*href="\/settings">All settings \(2\)/);
+    expect(all).toMatch(/<a data-press[^>]*href="\/settings\?guess=1">A guess \(1\)/);
+    const g = html(<Settings settings={list} pending={[]} meId="me" guesses />);
+    expect(g).toMatch(/Draft job/);
+    expect(g).not.toMatch(/Visitor limit/);
+    expect(g).toMatch(/<a aria-current="true"[^>]*href="\/settings\?guess=1">/);
+    const none = html(<Settings settings={[list[1]!]} pending={[]} meId="me" guesses />);
+    expect(none).toMatch(/No setting is marked as a guess/);
+    expect(html(<Settings settings={[]} pending={[]} meId="me" guesses />)).not.toMatch(/Which settings|No setting is marked/);
+    clean(g);
+  });
   it("shows every setting with its value, the guess and the solicitor's confirmation, and a propose form when nothing waits", () => {
     const p = html(<Settings settings={list} pending={[]} meId="me" />);
     expect(p).toMatch(/Draft job/);

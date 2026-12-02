@@ -19,6 +19,7 @@ const SENTENCE: Record<string, string> = {
   "staff.export": "exported their own staff data",
   "organisation_domain.add": "added a company email domain",
   "data_request.close": "closed a data request",
+  "account.look": "looked up whose login an id is",
 };
 /** The action codes with a sentence, for a filter list. */
 export const AUDIT_ACTIONS: string[] = Object.keys(SENTENCE);

@@ -38,6 +38,7 @@ const SENSITIVE: [string, keyof typeof R, string, unknown][] = [
   ["disable", "staff", "/api/staff", { action: "disable", staffId: MISSING }],
   ["block_portal", "accounts", "/api/accounts", { action: "block_portal", userId: MISSING, reason: "fake_reason" }],
   ["suspend_candidate", "accounts", "/api/accounts", { action: "suspend_candidate", userId: MISSING, reason: "fake_reason" }],
+  ["look_candidate", "accounts", "/api/accounts", { action: "look_candidate", userId: MISSING }],
   ["export", "export", "/api/staff/me/export", undefined],
   ["decide ban", "cases", "/api/trust-safety/cases", { action: "decide", caseId: "999999999", outcome: "ban" }],
   ["confirm", "cases", "/api/trust-safety/cases", { action: "confirm", caseId: "999999999" }],

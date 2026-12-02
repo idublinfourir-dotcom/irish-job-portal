@@ -80,6 +80,10 @@ describe("portal shell: bell, post button, footer", () => {
 
 describe("admin shell: search box", () => {
   const h = html(<AdminShell roles={["administrator"]} name="Dara">x</AdminShell>);
+  it("has a visible Search button, not one only a screen reader finds (Figma admin bugs, frame 725-31)", () => {
+    expect(h).toMatch(/<button[^>]*type="submit"[^>]*>Search<\/button>/);
+    expect(h).not.toMatch(/class="sr-only">Search</);
+  });
   it("is a plain GET form to /search with a q field, no script", () => {
     expect(h).toContain('action="/search"');
     expect(h).toContain('method="get"');
@@ -114,5 +118,21 @@ describe("admin shell: search box", () => {
       expect(x).not.toContain("Notices");
     }
   });
-  it("keeps the sidebar light (not the portal's dark one)", () => expect(h).not.toContain("bg-ink text-white"));
+  it("keeps the sidebar light (not the portal's dark one)", () => expect(h.match(/<aside[\s\S]*?<\/aside>/)![0]).not.toContain("bg-ink text-white"));
+});
+
+// Figma "admin bugs" (2 Dec 2026): frame 725-30, the sections were a row you scroll sideways on a phone; frame 725-37, a long label pushed its count past the edge.
+describe("sections on small screens, and long labels", () => {
+  const admin = html(<AdminShell roles={["administrator", "trust_and_safety"]} name="Dara" counts={{ "Reports and strikes": 3 }}>x</AdminShell>);
+  for (const [name, h] of [["admin", admin], ["portal", portal()]] as const)
+    it(`${name}: below md the sections open from a Menu button, closed at first, never a sideways row; md and up they always show`, () => {
+      expect(h).toMatch(/<button type="button" aria-expanded="false" aria-controls="sections" class="[^"]*md:hidden[^"]*">[\s\S]*?Menu<\/button>/);
+      const nav = h.match(/<nav aria-label="Sections" id="sections" class="([^"]*)"/)![1]!.split(" ");
+      expect(nav).toEqual(expect.arrayContaining(["hidden", "md:flex", "flex-col"]));
+      expect(nav).not.toContain("overflow-x-auto");
+      expect(h).not.toContain("whitespace-nowrap\">");
+    });
+  it("a long label may wrap and its count never shrinks", () => {
+    expect(admin).toMatch(/<span class="min-w-0 flex-1">Reports and strikes<\/span><span data-count="true" class="shrink-0 /);
+  });
 });

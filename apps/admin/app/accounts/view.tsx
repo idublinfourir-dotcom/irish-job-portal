@@ -1,4 +1,5 @@
-// The accounts page (C3, C6): suspend, block or lift a login, and merge two candidate accounts with a second administrator. Administrators only. Every action needs a
+// The accounts page (C3, C6): suspend, block or lift a login, and merge two candidate accounts with a second administrator. Before a hold or lift the dialog shows
+// whose login the id is (name, email, state; Figma "admin bugs" 725-35, each look audited). Administrators only. Every action needs a
 // sign-in from the last 10 minutes (reauth_required sends the person to sign in again and back here).
 import { EmptyState, Notice } from "@portal/ui";
 import { Act } from "../_queue/act";
@@ -16,7 +17,7 @@ export function Holds() {
       {HOLDS.map((h) => (
         <div key={h.action} className="flex flex-col gap-3 rounded-card bg-sand p-5">
           <h2 className="text-[19px]">{h.label}</h2>
-          <Act url="/api/accounts" fixed={{ action: h.action }} fields={[idField("Login id"), { name: "reason", label: "Reason", kind: "select", options: h.reasons }]} label={h.label} variant={h.danger ? "danger" : "primary"} here={HERE} confirm={h.confirm} />
+          <Act url="/api/accounts" fixed={{ action: h.action }} fields={[idField("Login id"), { name: "reason", label: "Reason", kind: "select", options: h.reasons }]} label={h.label} variant={h.danger ? "danger" : "primary"} here={HERE} confirm={h.confirm} look={`look_${h.pool}`} />
         </div>
       ))}
     </section>

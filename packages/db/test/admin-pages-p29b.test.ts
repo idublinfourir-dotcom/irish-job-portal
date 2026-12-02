@@ -167,6 +167,33 @@ describe("settings: the two-person rule through the real route, read on the page
   });
 });
 
+describe("settings: the guess filter (Figma admin bugs, frame 725-39) on the real page and data", () => {
+  const cards = (html: string) => (html.match(/<li class="flex flex-col gap-3 rounded-bento/g) ?? []).length;
+  it("?guess=1 shows exactly the settings marked a guess; the counts on the two chips come from the same read", async () => {
+    const all = Number((await su.query("select count(*) n from setting")).rows[0].n), guesses = Number((await su.query("select count(*) n from setting where is_guess")).rows[0].n);
+    expect(guesses).toBeGreaterThan(0);
+    expect(guesses).toBeLessThan(all);
+    const whole = await render("admin1", settings), only = await render("admin1", settings, { guess: "1" });
+    expect(cards(whole)).toBe(all);
+    expect(cards(only)).toBe(guesses);
+    expect((only.match(/>A guess</g) ?? []).length).toBe(guesses); // one pill per card; the chip reads "A guess (n)"
+    expect(only).toContain(`A guess (${guesses})`);
+    expect(only).toContain(`All settings (${all})`);
+  });
+  it("any other value, an array, hostile text or a long value shows every setting, never an error", async () => {
+    const all = Number((await su.query("select count(*) n from setting")).rows[0].n);
+    for (const guess of ["0", "true", "1 ", "1' or 1=1 --", "<script>x</script>", "x".repeat(5000), ["1", "1"]] as const)
+      expect(cards(await render("admin1", settings, { guess: guess as string })), String(guess).slice(0, 20)).toBe(all);
+  });
+  it("the filter opens nothing to a role that may not read settings, and costs no extra statement", async () => {
+    for (const r of ROLE_NAMES.filter((x) => x !== "administrator")) expect(await render(ROLE(r), settings, { guess: "1" }), r).toMatch(NO_ACCESS);
+    expect(await render(null, settings, { guess: "1" })).toBe(SIGN_IN);
+    const [, plain] = await counted(() => render("admin1", settings));
+    const [, filtered] = await counted(() => render("admin1", settings, { guess: "1" }));
+    expect(filtered).toBe(plain);
+  });
+});
+
 describe("legal texts: propose, confirm and refuse through the real route, read on the page", () => {
   const propose = (who: string, version: string, body: string) => call(LEGAL, who, { action: "propose", purpose: "privacy_notice", version, body });
   it("a content editor proposes; the editor sees Withdraw, an administrator sees Confirm and publish; the editor's own confirm is refused; admin1 publishes it", async () => {

@@ -1,7 +1,7 @@
 // The audit log (frame D13) as parts that take their data as props, so a test renders every state. An administrator reads every row and may filter by person; any other staff
 // member reads their own rows only (CF104, #234 D2). Previous and Next only (CF115). Nothing here reads.
 import type { AuditRow } from "@portal/db";
-import { Button, EmptyState, Input, Notice, Pager, Select } from "@portal/ui";
+import { Button, CARD_ROWS, EmptyState, Input, Notice, Pager, Select } from "@portal/ui";
 import { clock, parse } from "../_queue/age";
 import { AUDIT_ACTIONS } from "../_queue/audit-text";
 import { ExportButton } from "./export";
@@ -13,19 +13,20 @@ const whenText = (at: string) => `${DAY.format(parse(at))} ${clock(at)}`;
 export function Rows({ events }: { events: AuditRow[] }) {
   if (events.length === 0) return <EmptyState icon="clock" title="No rows match">Clear a filter, or widen the dates.</EmptyState>;
   return (
-    <div className="relative overflow-x-auto rounded-card border border-line bg-white">
-      <table className="w-full min-w-[44rem] text-left text-small">
-        <thead>
+    // Below sm each row is a card (CARD_ROWS, Figma "admin bugs" frame 725-33); a name wraps only between words, never letter by letter.
+    <div className="relative overflow-x-auto rounded-card border border-line bg-white max-sm:overflow-visible max-sm:border-0 max-sm:bg-transparent">
+      <table className={`w-full text-left text-small sm:min-w-[44rem] ${CARD_ROWS.table}`}>
+        <thead className={CARD_ROWS.head}>
           <tr className="border-b border-line"><th className="px-4 py-3 font-semibold">When</th><th className="px-4 py-3 font-semibold">Who</th><th className="px-4 py-3 font-semibold">Action</th><th className="px-4 py-3 font-semibold">Object</th><th className="px-4 py-3 font-semibold">Before → after</th></tr>
         </thead>
-        <tbody>
+        <tbody className={CARD_ROWS.body}>
           {events.map((r) => (
-            <tr key={r.id} className="border-b border-line align-top odd:bg-sand/60 last:border-b-0">
-              <td className="whitespace-nowrap px-4 py-3 text-muted">{whenText(r.at)}</td>
-              <td className="px-4 py-3"><span className="flex items-center gap-2"><span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-pill bg-green-tint text-caption font-semibold">{actorInitials(r)}</span><span className="[overflow-wrap:anywhere]">{actorName(r)}</span></span></td>
-              <td className="px-4 py-3 font-semibold">{actionText(r.action)}</td>
-              <td className="px-4 py-3 [overflow-wrap:anywhere]">{objectText(r)}</td>
-              <td className="px-4 py-3 text-muted [overflow-wrap:anywhere]">{changeText(r)}{r.secondStaffName ? ` (second person: ${r.secondStaffName})` : ""}</td>
+            <tr key={r.id} className={`border-b border-line align-top sm:odd:bg-sand/60 sm:last:border-b-0 ${CARD_ROWS.row}`}>
+              <td className={`whitespace-nowrap px-4 py-3 text-muted ${CARD_ROWS.title}`}>{whenText(r.at)}</td>
+              <td data-label="Who" className={`px-4 py-3 ${CARD_ROWS.cell}`}><span className="flex items-center gap-2"><span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-pill bg-green-tint text-caption font-semibold">{actorInitials(r)}</span><span className="break-words">{actorName(r)}</span></span></td>
+              <td data-label="Action" className={`px-4 py-3 font-semibold ${CARD_ROWS.cell}`}>{actionText(r.action)}</td>
+              <td data-label="Object" className={`px-4 py-3 [overflow-wrap:anywhere] ${CARD_ROWS.cell}`}>{objectText(r)}</td>
+              <td data-label="Before → after" className={`px-4 py-3 text-muted [overflow-wrap:anywhere] ${CARD_ROWS.cell}`}>{changeText(r)}{r.secondStaffName ? ` (second person: ${r.secondStaffName})` : ""}</td>
             </tr>
           ))}
         </tbody>
