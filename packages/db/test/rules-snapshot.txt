@@ -67,7 +67,7 @@ check job_application_route_check1 on job: CHECK ((application_route = 'own_page
 check job_authority_document_check on job_authority_document: CHECK (((storage_key IS NULL) = (copy_deleted_at IS NOT NULL)))
 check job_badge_check on job: CHECK ((badge = ANY (ARRAY['sponsor_confirmed'::text, 'critical_skills_eligible'::text])))
 check job_check on job: CHECK ((num_nonnulls(posted_by_membership_id, posted_by_staff_id) <= 1))
-check job_check1 on job: CHECK (((application_route <> 'own_page'::text) OR (own_page_url IS NOT NULL) OR (status = 'draft'::text)))
+check job_check1 on job: CHECK (((application_route <> 'own_page'::text) OR (own_page_url IS NOT NULL) OR (status = ANY (ARRAY['draft'::text, 'closed'::text]))))
 check job_check10 on job: CHECK (((application_route = 'on_site'::text) OR (screening_questions = '[]'::jsonb)))
 check job_check2 on job: CHECK (((status <> 'live'::text) OR (search_vector IS NOT NULL)))
 check job_check3 on job: CHECK (((source <> 'fetched'::text) OR ((permit_type = 'critical_skills'::text) AND (badge IS DISTINCT FROM 'sponsor_confirmed'::text) AND (application_route <> 'on_site'::text))))

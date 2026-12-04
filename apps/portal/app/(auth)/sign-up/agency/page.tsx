@@ -12,7 +12,7 @@ export default async function Page() {
   const login = await needLogin("/sign-up/agency");
   return (
     <AuthFrame step={3} title={<>Recruitment <span className="text-deep-green">agency</span></>} lead="Agencies need an Employment Agency licence. We check yours."
-      panel={["Licensed agencies", "only"]} panelLead="We check every licence. A licence that lapses stops new postings, and the jobs already live go to staff review." {...outLinks()}>
+      panel={["Licensed agencies", "only"]} panelLead="We check every licence. A licence that lapses stops new postings, and the jobs already live go to staff review." {...outLinks()} signedIn>
       <AgencyForm />
       <p className="text-small text-muted">Not {login.email}? <SignOutButton /></p>
     </AuthFrame>

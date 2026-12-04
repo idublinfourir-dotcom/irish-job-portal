@@ -168,3 +168,23 @@ describe("the slice's own files", () => {
     for (const f of client) expect(readFileSync(f, "utf8")).not.toMatch(/@portal\/(auth|db)|lib\/data/);
   });
 });
+
+describe("EB1 (Figma 751-26): a page that reads a login gives the bar Sign out, a visitor's bar keeps Sign in and Create account", () => {
+  const me = { userId: "u1", email: "fake.boss@example.test", fresh: true, membership: null };
+  const pages = async (login: typeof me | null) => {
+    vi.resetModules();
+    vi.doMock("../lib/data", () => ({ readLogin: async () => login, homeFor: () => "/dashboard", candidateHref: () => "https://c.example/", PORTAL_SIGN_IN: "/sign-in", readLegal: async () => ({ status: 404, body: {} }) }));
+    const claim = (await import("./(auth)/sign-up/claim/page")).default, { LegalPage } = await import("./_legal/legal-page");
+    // the claim step sends a visitor to sign in, so only the legal page renders for one
+    return [html(await LegalPage({ purpose: "portal_signup_terms", title: "Terms" })), ...(login ? [html(await claim({ searchParams: Promise.resolve({}) }))] : [])];
+  };
+  it("the claim step and the legal page, signed in and not", async () => {
+    try {
+      const signedIn = await pages(me);
+      expect(signedIn).toHaveLength(2);
+      for (const v of signedIn) { expect(v).toMatch(/<button type="button"[^>]*>Sign out<\/button>/); expect(v).not.toMatch(/Create account/); expect(v).not.toMatch(/>Sign in</); }
+      const [visitor] = await pages(null);
+      expect(visitor).toMatch(/>Sign in</); expect(visitor).toMatch(/Create account/); expect(visitor).not.toMatch(/Sign out/);
+    } finally { vi.doUnmock("../lib/data"); vi.resetModules(); }
+  });
+});

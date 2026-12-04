@@ -26,8 +26,8 @@ export function Steps({ at }: { at: 1 | 2 | 3 | 4 }) {
  * The two-column frame of the sign-up, sign-in and verification pages (frames E02 to E06, and C26 and C27 in employer wording): the form on the left, a dark panel and two cards
  * on the right from 1024 px. `panel` is the two-tone line of the dark panel (the second part is green), `panelLead` the words under it.
  */
-export function AuthFrame({ step, title, lead, icon, panel, panelLead, candidates, help, bare, children }: {
-  step?: 1 | 2 | 3 | 4; bare?: boolean; title: ReactNode; lead?: ReactNode; icon?: ReactNode; panel: [string, string]; panelLead: ReactNode; candidates?: string | null; help?: string | null; children: ReactNode;
+export function AuthFrame({ step, title, lead, icon, panel, panelLead, candidates, help, bare, signedIn, children }: {
+  step?: 1 | 2 | 3 | 4; bare?: boolean; signedIn?: boolean; title: ReactNode; lead?: ReactNode; icon?: ReactNode; panel: [string, string]; panelLead: ReactNode; candidates?: string | null; help?: string | null; children: ReactNode;
 }) {
   const body = (
       <div className="grid gap-x-16 gap-y-6 py-6 lg:grid-cols-[minmax(0,392px)_minmax(0,1fr)] lg:py-8">
@@ -53,5 +53,5 @@ export function AuthFrame({ step, title, lead, icon, panel, panelLead, candidate
         </div>
       </div>
   );
-  return bare ? body : <Page candidates={candidates}>{body}</Page>;
+  return bare ? body : <Page candidates={candidates} signedIn={signedIn}>{body}</Page>;
 }

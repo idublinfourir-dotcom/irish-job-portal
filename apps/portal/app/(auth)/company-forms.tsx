@@ -17,13 +17,18 @@ export const firstTimeHref = (m?: Pick<Match, "croNumber" | "name">) => (m?.croN
 const placed = (status: unknown) => (status === "verified" ? "/dashboard" : "/verification");
 
 const rowBase = "flex min-h-14 items-center gap-3 rounded-card border-[1.5px] p-3";
+/** EB1 (Figma 749-23): the search answers up to 20 rows; the step shows this many (claimable ones first) until "Show more" (frame E03 draws 2). */
+export const LIST_CAP = 5;
 
 /** The search box, its results and the claim button (frame E03). A result with an organisation id is claimed; a CRO register row with none goes to the first-time form (DD8). */
-export function ClaimView({ q, onQ, status, results, picked, onPick, email, error, pending, onSubmit }: {
+export function ClaimView({ q, onQ, status, results, picked, onPick, email, error, pending, onSubmit, showAll, onShowAll }: {
   q: string; onQ?: (v: string) => void; status: "idle" | "loading" | "error" | "done"; results: Match[]; picked?: string; onPick?: (id: string) => void; email: string; error?: string; pending?: boolean; onSubmit?: Submit;
+  showAll?: boolean; onShowAll?: () => void;
 }) {
-  const claimable = results.filter((r) => r.organisationId);
-  const register = results.filter((r) => !r.organisationId);
+  const cap = showAll ? results.length : LIST_CAP;
+  const claimable = results.filter((r) => r.organisationId).slice(0, cap);
+  const register = results.filter((r) => !r.organisationId).slice(0, cap - claimable.length);
+  const hidden = results.length - claimable.length - register.length;
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5" aria-busy={pending || undefined}>
       <div>
@@ -50,11 +55,18 @@ export function ClaimView({ q, onQ, status, results, picked, onPick, email, erro
           {register.map((r) => (
             <A key={r.croNumber ?? r.name} href={firstTimeHref(r)} className={`${rowBase} border-transparent bg-sand hover:border-line`}>
               <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-pill bg-lilac text-small font-semibold">{initials(r.name)}</span>
-              <span className="min-w-0 flex-1"><span className="block font-semibold">{r.name}</span><span className="block text-small text-muted">{detail(r)}</span></span>
-              <span className="text-small font-semibold text-deep-green">Register as a first-time sponsor</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{r.name}</span><span className="block text-small text-muted">{detail(r)}</span>
+                <span className="block text-small font-semibold text-deep-green">Register as a first-time sponsor</span>
+              </span>
             </A>
           ))}
         </div>
+      )}
+      {hidden > 0 && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted">
+          <Button variant="chip" onClick={onShowAll}>Show {hidden} more</Button> or type more of the name, or the CRO number.
+        </p>
       )}
       {status === "done" && results.length === 0 && (
         <Notice kind="info" title="We did not find that company">Check the spelling, or try its CRO number. If it has not sponsored a permit since 2019, it is not in the permit records: register it as a first-time sponsor.</Notice>
@@ -72,6 +84,7 @@ export function ClaimView({ q, onQ, status, results, picked, onPick, email, erro
 export function ClaimForm({ email, initialQ }: { email: string; initialQ: string }) {
   const router = useRouter(), [q, setQ] = useState(initialQ), [status, setStatus] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [results, setResults] = useState<Match[]>([]), [picked, setPicked] = useState<string>(), [error, setError] = useState<string>(), [pending, setPending] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const run = useRef(0);
   useEffect(() => {
     const term = q.trim();
@@ -82,7 +95,7 @@ export function ClaimForm({ email, initialQ }: { email: string; initialQ: string
       try {
         const a = await api(`/api/portal/claim/search?q=${encodeURIComponent(term)}`, { signal: ctl.signal });
         if (id !== run.current) return;
-        if (a.status === 200) { setResults(asMatches(a.body)); setStatus("done"); setPicked(undefined); } else { setResults([]); setError(searchMessage(a)); setStatus("error"); }
+        if (a.status === 200) { setResults(asMatches(a.body)); setStatus("done"); setPicked(undefined); setShowAll(false); } else { setResults([]); setError(searchMessage(a)); setStatus("error"); }
       } catch { /* aborted by the next keystroke */ }
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
@@ -97,7 +110,7 @@ export function ClaimForm({ email, initialQ }: { email: string; initialQ: string
     setError(companyMessage(a)); setPending(false);
   }
   const searching = q.trim().length >= 3; // a shorter box shows no results and no message
-  return <ClaimView q={q} onQ={setQ} status={searching ? status : "idle"} results={searching ? results : []} picked={picked} onPick={setPicked} email={email} error={error} pending={pending} onSubmit={onSubmit} />;
+  return <ClaimView q={q} onQ={setQ} status={searching ? status : "idle"} results={searching ? results : []} picked={picked} onPick={setPicked} email={email} error={error} pending={pending} onSubmit={onSubmit} showAll={showAll} onShowAll={() => setShowAll(true)} />;
 }
 
 /** The first-time sponsor form (frame E04): CRO number with a look-up, company name, the sign-in email and what the label means. */

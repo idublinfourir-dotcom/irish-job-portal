@@ -351,6 +351,33 @@ describe("B52: a draft close skips the hire question", () => {
     expect((await close(c.owner.cookie, { jobId: a })).status).toBe(400); // no answer and no open job: nothing to say about whose job it is
     expect((await renew(c.owner.cookie, { jobId: a })).json).toEqual({ code: "JOB_NOT_FOUND" });
   });
+  it("EB1: a draft saved with no own-page address, county or pay closes (was a 500 from job_check1, Figma 752-30) and can never go live again", async () => {
+    const c = await company();
+    // undefined fields are left out of the JSON body: the draft has a title and text only
+    const d = await post(c.owner.cookie, { ...good, status: "draft", title: "Fake Draft Only", ownPageUrl: undefined, county: undefined, salaryLow: undefined, salaryHigh: undefined });
+    expect(d.status, d.text).toBe(200);
+    const id = d.json!.jobId;
+    expect(await job(id)).toMatchObject({ status: "draft", own_page_url: null, county: null, salary_low: null });
+    const r = await close(c.owner.cookie, { jobId: id });
+    expect([r.status, r.json]).toEqual([200, { jobId: id, status: "closed" }]);
+    expect(await job(id)).toMatchObject({ status: "closed", close_reason: "closed", own_page_url: null });
+    // a closed job never reopens (the job guard), so the loosened rule cannot put a job with no address in search
+    await expect(su.query("update job set status = 'live' where id = $1", [id])).rejects.toThrow();
+    // what the list's Expiry cell reads (expiryWord): a closed job keeps its end date and has a hire answer; a closed draft has none
+    const ended = (await post(c.owner.cookie, { ...good, title: "Fake Closed Early" })).json!.jobId;
+    const row = async (jobId: string) => (await list(c.owner.cookie)).json!.jobs.find((j: { id: string }) => j.id === String(jobId));
+    const before = await row(ended);
+    expect((await close(c.owner.cookie, { jobId: ended, hireAnswer: "no" })).status).toBe(200);
+    expect(await row(ended)).toMatchObject({ status: "closed", closeReason: "closed", hireAnswer: "no", closesAt: before.closesAt });
+    expect(Date.parse((await row(ended)).closedAt)).toBeLessThan(Date.parse(before.closesAt));
+    expect(await row(id)).toMatchObject({ status: "closed", closeReason: "closed", hireAnswer: null });
+    // every job that is not a draft or closed still needs its address
+    const live = (await post(c.owner.cookie, good)).json!.jobId;
+    for (const status of ["live", "in_review"]) {
+      await su.query("update job set status = $2 where id = $1", [live, status]);
+      await expect(su.query("update job set own_page_url = null where id = $1", [live]), status).rejects.toThrow(/job_check1/);
+    }
+  });
   it("every other open state still needs the answer (400) and keeps the job open; a third value is refused", async () => {
     const c = await company();
     const live = (await post(c.owner.cookie, good)).json!.jobId;

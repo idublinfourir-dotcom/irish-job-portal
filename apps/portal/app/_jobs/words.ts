@@ -83,7 +83,10 @@ export function expiryWord(j: Job, now: number): string {
   if (s === "in_review") return "Waiting for our team";
   if (s === "draft") return "Not posted yet";
   if (s === "hidden" || s === "removed") return "Removed from search";
-  return dateWord(j.closedAt ?? j.closesAt) ?? "";
+  // EB1 (Figma 753-39): a closed job shows the end of its term, not the day it closed (the note under the title has that). A closed draft has no term: the
+  // portal asks every other job the hire question on closing, and a closed company's jobs are never listed again, so no answer means it was a draft.
+  if (s === "closed") return j.closeReason === "abandoned" || j.hireAnswer === null ? "Never posted" : dateWord(j.closesAt) ?? "";
+  return dateWord(j.closesAt ?? j.closedAt) ?? "";
 }
 
 /** Views and apply clicks (CF70: never "Applied") summed per job over the stats read's rows. */
