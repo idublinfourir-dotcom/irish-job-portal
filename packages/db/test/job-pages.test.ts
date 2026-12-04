@@ -35,7 +35,7 @@ let Search: SearchPage, SearchMeta: (p: { searchParams: Promise<Record<string, s
 let JobP: JobPageFn, JobMeta: (p: { params: Promise<{ job: string }> }) => Promise<Meta>;
 let paths: { jobPath: (j: { id: string; title: string; county: string | null }) => string };
 const ids: Record<string, string> = {};
-const BUDGET = { searchVisitor: 9, searchSignedIn: 10, job: 4, medianMs: 120, jobTrips: 1, searchVisitorTrips: 3, view: 2 };
+const BUDGET = { searchVisitor: 9, searchSignedIn: 10, job: 4, medianMs: 120, jobTrips: 2, searchVisitorTrips: 3, view: 2 };
 // CP1 (30 Nov 2026): the job page is one render for every reader, with no session lookup and no read count (it was 9 statements a visitor, 19 signed in).
 // Measured 30 Nov 2026 (warm): 4 statements a live or closed job, 3 an unknown id, 1 round trip (both reads in one wave); budget 4 and 1, the measured values.
 // The view route: 2 statements (the rate count, the count), median 1.8 ms; budget 2 and the page time budget.
@@ -539,7 +539,10 @@ describe("performance: statements and time of each page render, warm", () => {
       expect(stmts, `${name} statements`).toBeLessThanOrEqual(budget);
       expect(ms, `${name} median ms`).toBeLessThan(BUDGET.medianMs);
     }
-    // PERF-7: the job page waits for at most 2 database round trips (CP1: its two reads in one wave, then the closed-job read only on a miss)
+    // PERF-7: the job page waits for at most 2 database round trips (CP1: its two reads in one wave, then the closed-job read only on a miss). Each read is
+    // two statements in a row (the job, then its permit years; the job's sector, then the jobs like it), so 2 is the real depth. The count is 1 only when the
+    // two chains overlap with no gap: CI counted 2 on main (2 Dec 2026) and on PR #123 (4 Dec), never reproduced here; CP1's budget of 1 was that local count.
+    // The two reads one after the other count 4 (checked 4 Dec by making them two awaits), so 2 still catches it.
     const trips = { job: await rounds(() => as(undefined, () => JobP({ params: Promise.resolve({ job: seg }) }))), searchVisitor: await rounds(() => as(undefined, () => Search({ searchParams: Promise.resolve({ county: "Cork" }) }))) };
     expect(trips.job, "job round trips").toBeLessThanOrEqual(BUDGET.jobTrips);
     expect(trips.searchVisitor, "searchVisitor round trips").toBeLessThanOrEqual(BUDGET.searchVisitorTrips);
