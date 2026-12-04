@@ -526,6 +526,13 @@
       "when": 1794300080000,
       "tag": "0080_owner_lock_timeout",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1794300081000,
+      "tag": "0081_closed_draft_no_page",
+      "breakpoints": true
     }
   ]
 }

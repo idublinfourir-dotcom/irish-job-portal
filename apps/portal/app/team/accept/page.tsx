@@ -17,7 +17,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const here = valid ? `/team/accept?token=${token}` : "/team/accept";
   const login = await readLogin().catch(() => null);
   return (
-    <AuthFrame title={<>Join a company <span className="text-deep-green">team</span></>} lead="A company invited you to post jobs with it on Irish Work Permit." panel={["You are", "invited"]} panelLead="Your role, and what it lets you do, were set by the account owner who invited you." {...outLinks()}>
+    <AuthFrame title={<>Join a company <span className="text-deep-green">team</span></>} lead="A company invited you to post jobs with it on Irish Work Permit." panel={["You are", "invited"]} panelLead="Your role, and what it lets you do, were set by the account owner who invited you." {...outLinks()} signedIn={!!login}>
       {!valid ? (
         <Notice kind="error" title="This invitation link is not complete">Open the link from the email again. If it still does not work, ask the account owner for a new invitation.</Notice>
       ) : login?.membership ? (

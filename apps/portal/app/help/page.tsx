@@ -17,5 +17,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const member = !!login?.membership;
   const t = typeof topic === "string" && topicsFor(!!login).includes(topic) ? topic : "";
   const view = <HelpView signedIn={!!login} member={member} topic={t} candidateHelp={candidateHref("/help")} signIn={PORTAL_SIGN_IN} />;
-  return member ? view : <SiteFrame candidates={candidateHref("/")}><div className="mt-6">{view}</div></SiteFrame>;
+  return member ? view : <SiteFrame candidates={candidateHref("/")} signedIn={!!login}><div className="mt-6">{view}</div></SiteFrame>;
 }

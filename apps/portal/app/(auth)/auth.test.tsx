@@ -6,7 +6,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace() {}, refresh() 
 
 import { AuthFrame, STEPS } from "./frame";
 import { afterVerify, CheckEmailView, ForgotView, ResendView, ResetView, SignInView, SignUpView } from "./forms";
-import { AcceptView, AgencyView, AnswerView, ClaimView, FirstTimeView, firstTimeHref } from "./company-forms";
+import { AcceptView, AgencyView, AnswerView, ClaimView, FirstTimeView, firstTimeHref, LIST_CAP } from "./company-forms";
 import { croFound } from "./cro";
 import { verifyCallback } from "./api";
 import {
@@ -156,6 +156,33 @@ describe("the company step", () => {
     expect(html(<ClaimView {...base} status="error" error="Too many tries." q="fake" />)).toMatch(/Too many tries/);
     expect(html(<ClaimView {...base} status="done" results={rows} picked="11" error="This company is no longer open to claim." />)).toMatch(/no longer open/);
     expect(html(<ClaimView {...base} status="idle" />)).toMatch(/readOnly=""|readonly=""/i);
+  });
+  it("EB1 (Figma 749-23): the list stops at LIST_CAP rows, claimable ones first, with a Show more button; all rows once asked; the register label sits under the name", () => {
+    const many = [
+      ...Array.from({ length: 7 }, (_, i) => ({ organisationId: null, name: `FAKE GOOGLE ${i} LIMITED`, croNumber: `71${i}000`, county: "Dublin" })),
+      { organisationId: "21", name: "Fake Google Claimable", croNumber: null, county: null },
+    ];
+    const base = { q: "google", email: "me@example.test", status: "done" as const, results: many };
+    const capped = html(<ClaimView {...base} />);
+    expect(LIST_CAP).toBe(5);
+    expect(capped).toMatch(/Fake Google Claimable/); // a company to claim is never cut for a register row
+    expect(capped.match(/Register as a first-time sponsor<\/span>/g)).toHaveLength(4);
+    expect(capped).not.toMatch(/FAKE GOOGLE 4 LIMITED/);
+    expect(capped).toMatch(/<button type="button"[^>]*>Show 3 more<\/button>/); // a plain button: it never sends the claim form
+    expect(capped).toMatch(/type more of the name, or the CRO number/);
+    const all = html(<ClaimView {...base} showAll />);
+    expect(all.match(/Register as a first-time sponsor<\/span>/g)).toHaveLength(7);
+    expect(all).not.toMatch(/Show \d+ more/);
+    expect(html(<ClaimView {...base} results={many.slice(0, 5)} />)).not.toMatch(/Show \d+ more/); // exactly the cap: nothing hidden
+    // the label is a line under the name, not a column beside it that squeezes the name to one word a line
+    expect(capped).toMatch(/<span class="min-w-0 flex-1"><span class="block font-semibold">FAKE GOOGLE 0 LIMITED<\/span><span class="block text-small text-muted">Dublin · CRO 710000<\/span><span class="block text-small font-semibold text-deep-green">Register as a first-time sponsor<\/span><\/span>/);
+  });
+  it("EB1 (Figma 751-26): a signed-in login sees Sign out in the bar, never Sign in or Create account; a visitor sees both", () => {
+    const frame = (signedIn?: boolean) => html(<AuthFrame title="T" panel={["A", "B"]} panelLead="L" signedIn={signedIn}><p>x</p></AuthFrame>);
+    for (const v of [frame(), frame(false)]) { expect(v).toMatch(/href="\/sign-in"[^>]*>Sign in</); expect(v).toMatch(/Create account/); expect(v).not.toMatch(/Sign out/); }
+    const s = frame(true);
+    expect(s).toMatch(/<button type="button"[^>]*>Sign out<\/button>/);
+    expect(s).not.toMatch(/>Sign in</); expect(s).not.toMatch(/Create account/);
   });
   it("first-time: found, not found, already on the site (to the claim step), lookup error, free email note, the label notice, send error", () => {
     const base = { cro: "712001", name: "Fake Quay Hotels Limited", email: "me@gmail.test" };

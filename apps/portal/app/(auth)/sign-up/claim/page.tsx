@@ -14,7 +14,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   const login = await needLogin("/sign-up/claim");
   return (
     <AuthFrame step={3} title={<>Find and claim <span className="text-deep-green">your company</span></>} lead="Search the DETE permit records. If your company has sponsored a permit since 2019, it is in them."
-      panel={["Already a sponsor?", "Fewer steps."]} panelLead="With an email on your company's own domain, an existing sponsor can post without waiting for staff. Otherwise we aim to review within 1 working day." {...outLinks()}>
+      panel={["Already a sponsor?", "Fewer steps."]} panelLead="With an email on your company's own domain, an existing sponsor can post without waiting for staff. Otherwise we aim to review within 1 working day." {...outLinks()} signedIn>
       <ClaimForm email={login.email} initialQ={typeof q === "string" ? q.slice(0, 160) : ""} />
       <p className="text-small text-muted">Not {login.email}? <SignOutButton /></p>
       <div className="text-small text-muted"><PublicDataCredit /></div>

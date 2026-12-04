@@ -52,6 +52,14 @@ describe("words", () => {
     expect(holdWord(ended, "25 Nov 2026", NOW)).toBe("Ended on 25 Nov 2026, so nobody sees it in search. Renew it to show it again.");
     expect(expiryWord(ended, NOW)).toBe("25 Nov 2026");
   });
+  it("EB1 (Figma 753-39): a closed job's expiry is the end of its term, never the day it closed; a closed draft was never posted", () => {
+    const closed = { status: "closed", closeReason: "closed", closedAt: "2026-12-03T10:00:00Z", closesAt: "2027-01-02T10:00:00Z" };
+    expect(expiryWord(j({ ...closed, hireAnswer: "no" }), NOW)).toBe("2 Jan 2027");
+    expect(expiryWord(j({ ...closed, hireAnswer: "yes" }), NOW)).toBe("2 Jan 2027");
+    expect(expiryWord(j({ ...closed, hireAnswer: null }), NOW)).toBe("Never posted"); // a draft closes with no hire answer (B52)
+    expect(expiryWord(j({ ...closed, closeReason: "abandoned" }), NOW)).toBe("Never posted");
+    expect(expiryWord(j({ ...closed, closeReason: "expired", closedAt: "2027-01-03T01:00:00Z" }), NOW)).toBe("2 Jan 2027"); // the daily run closes it a little after its end
+  });
   it("BA33: every review code of the yaml has its own words", () => {
     const y = parse(readFileSync(join(import.meta.dirname, "../../../../docs/openapi/portal.yaml"), "utf8"));
     const codes: string[] = y.paths["/api/portal/jobs"].get.responses["200"].content["application/json"].schema.properties.jobs.items.properties.reviewCode.enum.filter(Boolean);
@@ -195,6 +203,7 @@ describe("close, renew, report", () => {
     expect(live).toMatch(/disabled=""[^>]*>Close job|>Close job<\/button>/); expect(live).toContain("Renew for 30 days instead");
     const draft = html(<CloseView title="Fake" draft canRenew={false} />);
     expect(draft).not.toContain("Did you hire"); expect(draft).not.toContain("Renew for 30 days instead");
+    expect(draft).toContain("Closing it moves it to Closed, where it stays."); expect(draft).not.toContain("removes it from your list"); // EB1: a closed draft stays listed
     const held = html(<CloseView title="Fake" draft={false} canRenew={false} />); // under review or in review: not in search, and not live to keep
     expect(held).not.toContain("Keep it live"); expect(held).not.toContain("leaves search"); expect(held).toContain("not in search now");
     expect(html(<CloseView title="Fake" draft={false} canRenew={false} error={closeMessage({ status: 409, code: "BAD_STATE" })} />)).toContain("cannot be closed in its current state");

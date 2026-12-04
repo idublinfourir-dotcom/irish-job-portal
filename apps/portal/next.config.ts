@@ -8,6 +8,9 @@ const config: NextConfig = {
   serverExternalPackages: ["pg"],
   poweredByHeader: false,
   headers: securityHeaders([], { perRequest: true }),
+  // EB1 (Figma 749-20): the addresses people guess, the candidate site's names among them, go to our pages. Answered by Vercel's router, no function runs;
+  // the query (a sign-in's `next`) goes along. Not permanent, so a page of that name could come later.
+  redirects: async () => [["/login", "/sign-in"], ["/signin", "/sign-in"], ["/signup", "/sign-up"]].map(([source, destination]) => ({ source: source!, destination: destination!, permanent: false })),
 };
 
 // Source maps upload only when SENTRY_AUTH_TOKEN is set (build time only); a build without it passes and uploads nothing. The release is the deployed
