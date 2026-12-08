@@ -162,6 +162,8 @@ describe("the request form", () => {
     expect(b).toEqual({ permitType: "general", jobId: "12", offerDetails: { occupationCode: "2231", annualPay: "45000", relevantDegree: "true", degreeAwardMonth: "2020-06", title: "x".repeat(500) }, servicesConsent: true, idempotencyKey: key });
     expect(buildRequest({ relevantDegree: "yes", "degreeAwardMonth-month": "06", "degreeAwardMonth-year": "2020" }, key).offerDetails.degreeAwardMonth).toBe("2020-06"); // the form's two selects
     expect(buildRequest({ relevantDegree: "yes", "degreeAwardMonth-month": "", "degreeAwardMonth-year": "" }, key).offerDetails).not.toHaveProperty("degreeAwardMonth");
+    for (const [m, y] of [["06", ""], ["", "2020"], ["13", "2020"], ["06", "<script>"]]) // half-chosen or odd: left out, as the old month input sent nothing
+      expect(buildRequest({ relevantDegree: "yes", "degreeAwardMonth-month": m, "degreeAwardMonth-year": y }, key).offerDetails).not.toHaveProperty("degreeAwardMonth");
     const n = buildRequest({ permitType: "other", relevantDegree: "no", degreeAwardMonth: "2020-06", jobId: "1; drop" }, key);
     expect(n).toEqual({ permitType: "critical_skills", offerDetails: { relevantDegree: "false" }, servicesConsent: true, idempotencyKey: key });
   });

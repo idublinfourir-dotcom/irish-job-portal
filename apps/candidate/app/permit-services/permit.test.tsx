@@ -254,6 +254,8 @@ describe("the body the form sends (POST /api/candidate/cases)", () => {
     const b = buildRequest(f, null);
     expect(b).toEqual({ permitType: "critical_skills", offerDetails: { occupationCode: "2136", annualPay: "45000", relevantDegree: "true", degreeAwardMonth: "2025-06", employerName: "Example Care Ltd", title: "Fake Developer", startDate: "2027-01-04", weeklyHours: "39" }, servicesConsent: true });
     expect(buildRequest({ ...f, degreeAwardMonth: "", "degreeAwardMonth-month": "06", "degreeAwardMonth-year": "2025" }, null).offerDetails.degreeAwardMonth).toBe("2025-06"); // the form's two selects
+    for (const [m, y] of [["06", ""], ["", "2025"], ["13", "2025"], ["06", "<script>"]]) // half-chosen or odd: left out, as the old month input sent nothing
+      expect(buildRequest({ ...f, degreeAwardMonth: "", "degreeAwardMonth-month": m, "degreeAwardMonth-year": y }, null).offerDetails).not.toHaveProperty("degreeAwardMonth");
     expect(buildRequest({ ...f, relevantDegree: "no" }, null).offerDetails).toMatchObject({ relevantDegree: "false" });
     expect(buildRequest({ ...f, relevantDegree: "no" }, null).offerDetails).not.toHaveProperty("degreeAwardMonth");
   });
