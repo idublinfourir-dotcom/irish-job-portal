@@ -25,7 +25,11 @@ export type Stage =
   | `8 General permit: salary below €${string}`
   | `8 General permit: range crosses €${string}`
   | "8 General permit: no salary stated"
-  | "PASS (General permit chef, salary stated)";
+  | "PASS (General permit chef, salary stated)"
+  // CH2 (8 Dec 2026): a care worker (6145) on the General Employment Permit at the lower minimum (chain/assess.ts GENERAL_ROUTES)
+  | "PASS (General permit care, salary stated)"
+  // CH2 (8 Dec 2026): a trade DETE excepts from its Ineligible list (drivers with the licence, farm, meat and seafood, construction trades, CNC; general-exceptions.ts)
+  | "PASS (General permit trade, salary stated)";
 
 // run_day.py:107-123
 export type Bucket = "stated_pay" | "public_hse" | "public_s38" | "big_company" | "no_salary" | "queue" | "rejected";
@@ -78,7 +82,7 @@ export type Assessment = {
   sector: Sector;
   /** `reads_advert` (an int 0 or 1 in Python) */
   readsAdvert: boolean;
-  /** CH1, not in the Python: the permit a pass is for. "general" only on the General chef route; every other advert "critical_skills". */
+  /** CH1, not in the Python: the permit a pass is for. "general" only on a General route (chefs, care workers, trades); every other advert "critical_skills". */
   permit: Permit;
 };
 

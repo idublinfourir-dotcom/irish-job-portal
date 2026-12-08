@@ -24,6 +24,12 @@ export type Minimums = {
   generalLowerCodes?: string[];   // four-digit codes at the lower rate, GENERAL_LOWER_CODES
   generalQuotaFullCodes?: string[]; // four-digit codes whose quota is full: no new General posts (#85); may be empty
 };
+/**
+ * CH2: the General minimum of a code: the lower rate for a code in generalLowerCodes, else the standard one. undefined (fail closed) when the General figures are
+ * not in force, or the lower rate is missing for a lower-rate code. `general` gates both, so the fetch's switch (run/main.ts blanks it) turns every route off.
+ */
+export const generalMinimum = (code: string, m: Pick<Minimums, "general" | "generalLower" | "generalLowerCodes">): number | undefined =>
+  m.general == null ? undefined : m.generalLowerCodes?.includes(code) ? (m.generalLower ?? undefined) : m.general;
 export type RulesSnapshot = {
   minimums: Minimums;
   /** packages/fetcher/data/occupation-lists.json as it is. */

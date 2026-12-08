@@ -343,7 +343,7 @@ components:
         wouldPublish: { type: boolean, description: "Approve would put the job live with these inputs.", example: true }
         passRoute: { type: [string, 'null'], enum: [stated_pay, big_company, public_pay, null], example: stated_pay }
         failedStage: { type: [string, 'null'], description: "The rules stage that would refuse Approve (`rules_failed`); null when it would publish.", example: null }
-        badge: { type: [string, 'null'], enum: [critical_skills_eligible, general_permit_eligible, null], description: "The badge the job would get (general_permit_eligible: a chef role DETE excepts, on the General permit).", example: critical_skills_eligible }
+        badge: { type: [string, 'null'], enum: [critical_skills_eligible, general_permit_eligible, null], description: "The badge the job would get (general_permit_eligible: a chef role DETE excepts, a care worker on SOC 6145, or a trade DETE excepts from its Ineligible list, on the General permit).", example: critical_skills_eligible }
         occupationCode: { type: string, example: '2231' }
         salaryLow: { type: [integer, 'null'], description: "The pay the rules read (the reviewer's, else the advert's), whole euros a year.", example: 60000 }
         salaryHigh: { type: [integer, 'null'], example: 60000 }
@@ -2235,7 +2235,7 @@ paths:
         '400':
           description: >-
             `bad_body`: not one JSON object, an unknown or missing field, or over 600 characters. `bad_action`: unknown action.
-            `bad_item_id`: not an id. `bad_occupation_code`: not four digits, or on neither list. `bad_salary`: out of range, a top with no
+            `bad_item_id`: not an id. `bad_occupation_code`: not four digits, or on neither list (6145, care workers, is taken: its General permit route, CH2). `bad_salary`: out of range, a top with no
             bottom, or a top below the bottom. `bad_input`: contractConfirmed not a boolean. `bad_reason`: not a reason code.
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' }, example: { error: bad_salary } } }
         '401': { $ref: '#/components/responses/NoStaffSession' }
@@ -2266,7 +2266,7 @@ paths:
       x-rate-limit: none
       parameters:
         - { name: id, in: query, required: true, description: "The item's id.", schema: { type: string }, example: '3301' }
-        - { name: occupationCode, in: query, required: true, description: "Four digits, on the Critical Skills or Ineligible list.", schema: { type: string, pattern: '^[0-9]{4}$' }, example: '2231' }
+        - { name: occupationCode, in: query, required: true, description: "Four digits, on the Critical Skills or Ineligible list, or 6145 (care workers, the General permit route, CH2).", schema: { type: string, pattern: '^[0-9]{4}$' }, example: '2231' }
         - { name: salaryLow, in: query, required: false, description: "Whole euros a year, 1 to 1,000,000.", schema: { type: integer, minimum: 1, maximum: 1000000 }, example: 45000 }
         - { name: salaryHigh, in: query, required: false, description: "Whole euros a year; needs salaryLow and may not be below it.", schema: { type: integer, minimum: 1, maximum: 1000000 }, example: 60000 }
         - { name: contractConfirmed, in: query, required: false, description: "The reviewer confirms the contract is long enough.", schema: { type: string, enum: ['true', 'false'] }, example: 'true' }
@@ -2278,7 +2278,7 @@ paths:
               schema: { $ref: '#/components/schemas/FetchedDryRun' }
               example: { itemId: '3301', jobId: '6601', wouldPublish: true, passRoute: stated_pay, failedStage: null, badge: critical_skills_eligible, occupationCode: '2231', salaryLow: 45000, salaryHigh: 60000, payGrade: Staff Nurse, quotaFull: false, stage: PASS (salary stated), checks: [{ check: irish_employer, result: pass, detail: brand list match }, { check: contract, result: pass, detail: two years stated }] }
         '400':
-          description: "`bad_item_id`: `id` missing or not an id. `bad_occupation_code`: missing, not four digits, or on neither list. `bad_salary`: not whole euros, out of range, a top with no bottom, or a top below the bottom. `bad_input`: contractConfirmed is not true or false. `bad_query`: an unknown or repeated key."
+          description: "`bad_item_id`: `id` missing or not an id. `bad_occupation_code`: missing, not four digits, or on neither list (6145 is taken). `bad_salary`: not whole euros, out of range, a top with no bottom, or a top below the bottom. `bad_input`: contractConfirmed is not true or false. `bad_query`: an unknown or repeated key."
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' }, example: { error: bad_salary } } }
         '401': { $ref: '#/components/responses/NoStaffSession' }
         '403':

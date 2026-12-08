@@ -61,10 +61,10 @@ export async function main(deps: Deps = real()): Promise<BoardReport[]> {
   try {
     // The rules first (#229): a kind with no version, a list that loads empty or a minimum missing ends the run here, before any board or model request.
     let rules = await rulesInForce(db, started.toISOString().slice(0, 10));
-    // CH1: until migration 0084 is applied the General chef route stays off (no General minimum: assess.ts fails closed), so no pass is refused on insert
+    // CH1, CH2: until migration 0084 is applied every General route stays off (no General minimum: `generalMinimum` fails closed for each code), so no pass is refused on insert
     if (!(await generalBadgeReady(db))) {
       rules = { ...rules, minimums: { ...rules.minimums, general: undefined } };
-      log("the database does not take the General badge yet (migration 0084): the General chef route is off this run");
+      log("the database does not take the General badge yet (migration 0084): the General routes are off this run");
     }
     const again = await recheckLive(db, chainRules(rules));
     log(`rules in force (#93): ${again.closed} live jobs closed, ${again.moved} on another pay route`);

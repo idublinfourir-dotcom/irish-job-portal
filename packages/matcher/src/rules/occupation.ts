@@ -5,6 +5,7 @@
 import type { Matcher, OccupationMatch } from "../types";
 import { pyRegex } from "./pyRegex";
 import { TITLE_RULES } from "./titleRules";
+import { TRADE_GATE, TRADE_RULES } from "./tradeRules";
 
 // classify.py:101-103, all re.I
 const IT_CONTEXT = pyRegex(String.raw`\b(software|cloud|aws|azure|gcp|saas|oracle|sap|salesforce|microsoft|dynamics|servicenow|workday|data platform|api|devops|agile|it systems?|erp|crm|python|java|sql)\b`, true);
@@ -14,7 +15,13 @@ const NON_EEA_LANG = pyRegex(String.raw`\b(mandarin|chinese|cantonese|japanese|k
 const ENGINEER_WORD = pyRegex(String.raw`\bengineer`);
 const FIELD_ENGINEER = pyRegex("field service|installation|install|maintenance|service engineer|customer engineer|support engineer|incident|operations engineer");
 
-const RULES = TITLE_RULES.map((rule) => ({ ...rule, regex: pyRegex(rule.pattern) }));
+// CH2 (8 December 2026): the trade rules go just before classify.py:37, the broad driver/operator rule (see tradeRules.ts).
+const AT_37 = TITLE_RULES.findIndex((r) => r.line === 37);
+const trade = TRADE_RULES.map((rule) => {
+  const regex = pyRegex(rule.pattern);
+  return { ...rule, regex: { test: (t: string) => TRADE_GATE.test(t) && regex.test(t) } };
+});
+const RULES = [...TITLE_RULES.slice(0, AT_37).map((rule) => ({ ...rule, regex: pyRegex(rule.pattern) })), ...trade, ...TITLE_RULES.slice(AT_37).map((rule) => ({ ...rule, regex: pyRegex(rule.pattern) }))];
 
 const match = (code: string, onCriticalSkillsList: OccupationMatch["onCriticalSkillsList"], confidence: OccupationMatch["confidence"]): OccupationMatch => ({ occupationCode: code, onCriticalSkillsList, confidence });
 

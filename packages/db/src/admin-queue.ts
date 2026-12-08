@@ -2,7 +2,7 @@
 // Every action takes the acting staff member's id (#167): it must be an active staff_user holding the
 // fetched_job_reviewer role (#193), and it is set as app.staff_user_id for the transaction, as the database's guards expect. Every statement is a constant with parameters. Only the claimer decides, under row locks.
 import type pg from "pg";
-import { assess, PASS_ROUTE, PERMIT_BADGE, type Assessment, type ChainData, type StaffInput } from "@portal/rules";
+import { assess, GENERAL_ROUTES, PASS_ROUTE, PERMIT_BADGE, type Assessment, type ChainData, type StaffInput } from "@portal/rules";
 import { isTime, PAGE_SIZE, validId } from "./search";
 
 type Db = Pick<pg.Pool, "query" | "connect">;
@@ -266,7 +266,8 @@ export function checkApproveInput(input: ApproveInput, lists: ListEntries): { st
   if (input === null || typeof input !== "object") throw new QueueRefused("bad_input");
   const { occupationCode: code, salaryLow: low, salaryHigh: high, contractConfirmed } = input;
   if (typeof code !== "string" || !/^[0-9]{4}$/.test(code)) throw new QueueRefused("bad_occupation_code");
-  const onList = listAnswer(lists, code);
+  // CH2: a code with a General route on neither list (6145, care workers) is answered "not on the list", as the matcher does, so the chain can take its General route
+  const onList = listAnswer(lists, code) ?? (Object.hasOwn(GENERAL_ROUTES, code) ? "no" : null);
   if (onList === null) throw new QueueRefused("bad_occupation_code");
   if (contractConfirmed !== undefined && typeof contractConfirmed !== "boolean") throw new QueueRefused("bad_input");
   if ((low !== undefined && !pay(low)) || (high !== undefined && !pay(high))) throw new QueueRefused("bad_salary");

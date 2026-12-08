@@ -34,6 +34,12 @@ export function fastFoodWord(employer: string, title: string, description: strin
 // The advertiser's name and its own words about its business (JobsIreland's company description): a recruitment, consultancy, immigration or HR firm
 // posting for a client restaurant is not the employer (8 Dec dry run: 20 of 206 live chef jobs came from five such firms).
 // Narrow on purpose: the name test (isAgencyName) is loose ("people", "jobs"), too loose for free text such as "we hire friendly people".
-const AGENCY_ABOUT = /\b(recruitment|recruiting agency|staffing|employment (placement )?agenc(y|ies)|placement agenc(y|ies)|personnel|consult(ancy|ancies|ants?|ing)|advisory|immigration|talent solutions|hr services|human resources)\b/i;
+const AGENCY_ABOUT = /\b(recruitment|recruiting agency|staffing|employment (placement )?agenc(y|ies)|placement agenc(y|ies)|personnel|consult(ancy|ancies|ants?|ing)|advisory|immigration|talent solutions|hr services|human resources|recruiting\s+(\w+\s+)?(professionals|candidates)|farm relief|(providing|supplying|supply of)\s+(farm\s+)?labour|labour (supply|providers?|hire))\b/i;
 /** The word that shows the advertiser is a go-between (from its name and its description), or null. */
 export const agencyWord = (text: string): string | null => AGENCY_ABOUT.exec((text ?? "").slice(0, 2300))?.[0] ?? null;
+// CH2 hand check (8 Dec): a go-between under a plain name says so in the advert text ("subcontractor of" a poultry group, placing 5 farm assistants).
+// Only phrases an employer hiring for itself does not use: to a home care firm "the client" is its service user ("care duties carried out on behalf of the client"),
+// so only an agency's opener "Our client, X Limited" counts.
+const PLACEMENT = /\b(sub-?contractor of|recruiting on behalf of|agency assignments?)\b|\bour client,/i;
+/** The phrase in the advert text that shows the job is placed with a third party, or null. */
+export const placementWord = (description: string): string | null => PLACEMENT.exec((description ?? "").slice(0, 30_000))?.[0] ?? null;

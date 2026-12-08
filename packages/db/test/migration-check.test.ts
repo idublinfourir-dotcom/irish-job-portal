@@ -25,7 +25,7 @@ describe("migration check", () => {
     await db.query("postgres", "update drizzle.__drizzle_migrations set hash = repeat('0', 64) where id = $1", [id]);
     const r = await run();
     expect(r.code).toBe(1);
-    expect(r.log[0]).toMatch(/^FAIL 0084_general_chef_badge: the file differs/);
+    expect(r.log[0]).toMatch(/^FAIL 0086_general_trades_reread: the file differs/);
   });
   test("a migration not applied yet (the tail) is a warning and exit 0; an applied row removed from the middle fails", async () => {
     const ids = (await db.query("postgres", "select id from drizzle.__drizzle_migrations order by id desc limit 2")).rows.map((x) => x.id);
@@ -33,7 +33,7 @@ describe("migration check", () => {
     await db.query("postgres", "delete from drizzle.__drizzle_migrations where id = $1", [ids[0]]);
     let r = await run();
     expect(r.code).toBe(0);
-    expect(r.log[0]).toBe("::warning::0084_general_chef_badge is not applied yet: apply it after this deploy");
+    expect(r.log[0]).toBe("::warning::0086_general_trades_reread is not applied yet: apply it after this deploy");
     await db.query("postgres", "delete from drizzle.__drizzle_migrations where id = $1", [ids[1]]);
     await db.query("postgres", "insert into drizzle.__drizzle_migrations(hash, created_at) values ($1, $2)", [last.hash, last.created_at]);
     r = await run();

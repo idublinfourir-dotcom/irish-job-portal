@@ -554,6 +554,20 @@
       "when": 1794300084000,
       "tag": "0084_general_chef_badge",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1794300085000,
+      "tag": "0085_general_care_reread",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1794300086000,
+      "tag": "0086_general_trades_reread",
+      "breakpoints": true
     }
   ]
 }

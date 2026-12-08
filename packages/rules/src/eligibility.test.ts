@@ -35,6 +35,50 @@ describe("chefs (5434): Ineligible, with DETE's exception", () => {
   it("another ineligible code gets no exception line", () => expect(chef("1225").why).not.toContain("exception"));
 });
 
+describe("the trades DETE excepts (CH2): Ineligible, with DETE's exception and the General permit", () => {
+  const withTrades = [...lists, ...["8211", "8213", "9111", "8111", "8125", "9119", "5319", "8131"].map((code) => ({ code, list: "ineligible" }))];
+  const G = { general: 36_605, generalLower: 32_691 };
+  const trade = (code: string, m: Partial<typeof MINIMUMS_V1> = G) =>
+    checkEligibility({ ...base, occupationCode: code, annualPay: 40_000 }, { minimums: { ...MINIMUMS_V1, ...m }, occupationLists: withTrades }, { now: NOW }).why;
+  it("an HGV driver or a dairy farm assistant is told Ineligible for Critical Skills and the exception's General route, in DETE's words", () => {
+    for (const t of ["Ineligible list", "makes an exception for heavy goods vehicle drivers who have a category CE or C1E driving licence", "General Employment Permit", "(minimum €36,605 a year)"])
+      expect(trade("8211")).toContain(t);
+    expect(trade("8213")).toContain("category D, DE, D1 or D1E driving licence");
+    expect(trade("9111")).toContain("dairy farm assistants and pig farm assistants");
+    expect(trade("8125")).toContain("exception for Computer Numerical Control Operative:");
+    expect(trade("5319")).toContain("Steel Fixers");
+  });
+  it("the minimum: lower for horticulture, both for 8111, none without the General figures; no dashes", () => {
+    expect(trade("9119")).toContain("(minimum €32,691 a year)");
+    expect(trade("8111")).toContain("(minimum €36,605 a year, €32,691 for a meat processor operative)");
+    expect(trade("8111", { general: undefined, generalLower: 32_691 })).not.toContain("€");
+    expect(trade("9119", { general: 36_605, generalLower: undefined })).not.toContain("minimum");
+    for (const c of ["8211", "8213", "9111", "8111", "8125", "9119", "5319"]) expect(trade(c)).not.toMatch(/[\u2013\u2014]/);
+  });
+  it("an Ineligible code with no trade route gets no exception line", () => {
+    expect(trade("8131")).not.toContain("exception");
+    expect(trade("1225")).not.toContain("exception");
+  });
+});
+
+describe("care workers (6145, on neither list): the General permit line", () => {
+  const care = (o: Partial<EligibilityInput> = {}, m: Partial<typeof MINIMUMS_V1> = { general: 36_605, generalLower: 32_691, generalLowerCodes: ["6145"] }, opts = {}) =>
+    checkEligibility({ ...base, occupationCode: "6145", annualPay: 33_000, relevantDegree: false, ...o }, { minimums: { ...MINIMUMS_V1, ...m }, occupationLists: lists }, { now: NOW, ...opts });
+  it("a carer at 33,000 is not a Critical Skills match, and the answer names the General permit at the lower minimum, never a bare 68,911 need", () => {
+    const r = care();
+    expect(r).toMatchObject({ qualifies: false, reason: "below_minimum" });
+    expect(r.why).not.toContain("so pay of €68,911 or more is needed");
+    for (const t of ["a Critical Skills permit needs pay of €68,911", "General Employment Permit", "€32,691", "39-hour week", "not a private household"]) expect(r.why).toContain(t);
+  });
+  it("with the higher route off, and with no General figures, the line stays without a figure", () => {
+    expect(care({}, undefined, { nonListRoute: false }).why).toContain("General Employment Permit with pay of €32,691");
+    const none = care({}, {});
+    expect(none.why).toContain("can get a General Employment Permit, when the employer is not a private household.");
+    expect(none.why).not.toContain("€32,691");
+  });
+  it("another code keeps its wording", () => expect(run({ occupationCode: "3545", annualPay: 50_000 }).why).toBe("This occupation is not on the Critical Skills list, so pay of €68,911 or more is needed."));
+});
+
 describe("checkEligibility outcomes", () => {
   const cases: [string, Partial<EligibilityInput>, boolean, EligibilityReason, number | null][] = [
     ["listed, degree, exactly at 40,904", { annualPay: 40_904 }, true, "listed_degree", 40_904],

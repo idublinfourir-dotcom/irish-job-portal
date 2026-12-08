@@ -40,9 +40,17 @@ export function criticalSkillsResult(choice: DegreeChoice, m: Minimums, pay: Pay
   const minimum = choice === "relevant" ? m.criticalSkills : choice === "last_12_months" ? m.graduate : m.nonList;
   return minimum === null ? { kind: "route_closed" } : against(pay, minimum);
 }
-/** A General permit job: one minimum (or the lower one for its code), no degree question. null until the rules carry General figures. */
-export function generalResult(m: Minimums, code: string | null, pay: Pay): DegreeResult | null {
+/**
+ * The General minimum of a code: the lower one for a code at the lower rate, else the standard one (null until the rules carry General figures). With `tradeRate`
+ * (a fetched General trade job, CH2: `generalException(...).minimum`, read on the server so this file stays free of the rules) the trade's own rate, never by code.
+ */
+export const generalMinimumOf = (m: Minimums, code: string | null, tradeRate?: "standard" | "lower") => {
+  if (tradeRate) return m.general === null ? null : tradeRate === "lower" ? m.generalLower : m.general;
+  return code !== null && m.generalLowerCodes?.includes(code) && m.generalLower !== null ? m.generalLower : m.general;
+};
+/** A General permit job: one minimum (or the lower one for its code, or its trade's rate), no degree question. null until the rules carry General figures. */
+export function generalResult(m: Minimums, code: string | null, pay: Pay, tradeRate?: "standard" | "lower"): DegreeResult | null {
   if (pay.passRoute === "public_pay") return { kind: "public_pay" };
-  const minimum = code !== null && m.generalLowerCodes?.includes(code) && m.generalLower !== null ? m.generalLower : m.general;
+  const minimum = generalMinimumOf(m, code, tradeRate);
   return minimum === null ? null : against(pay, minimum);
 }
