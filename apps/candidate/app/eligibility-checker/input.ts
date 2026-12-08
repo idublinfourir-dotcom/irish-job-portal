@@ -1,6 +1,7 @@
 // The checker's input (frame C18, "as built", decision #287 L25): what the page takes from its address, checked before any read, and the query the checker read takes. Pure.
 // The form is a plain GET form, so a result has an address that can be shared or bookmarked, and nothing is stored. Seven fields at most: occupation, pay, degree, degree month,
 // contract length, weekly hours, job title. A bad answer is worded next to its field and no read is made.
+import { readMonth } from "@portal/ui/month";
 export type Occupation = { code: string; title: string; slug: string; listStatus: string };
 export type Raw = Record<string, string | string[] | undefined>;
 export const FIELDS = ["occupation", "pay", "degree", "degreeMonth", "months", "hours", "title"] as const;
@@ -25,6 +26,8 @@ export function codeOf(text: string, list: readonly Occupation[]): string | null
 export function parseChecker(raw: Raw, list: readonly Occupation[]): Parsed {
   const submitted = FIELDS.some((f) => f in raw);
   const values = Object.fromEntries(FIELDS.map((f) => [f, clip(first(raw[f]).trim(), f === "title" ? 200 : 120)])) as Values;
+  // the form sends the month as two selects (degreeMonth-month, degreeMonth-year); an old link with degreeMonth=YYYY-MM still reads
+  values.degreeMonth ||= readMonth("degreeMonth", (k) => first(raw[k]));
   const errors: Partial<Record<Field, string>> = {};
   if (!submitted) return { submitted, values, errors, query: null, code: null };
 

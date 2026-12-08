@@ -160,6 +160,8 @@ describe("the request form", () => {
     const key = "k".repeat(20);
     const b = buildRequest({ permitType: "general", occupationCode: " 2231 ", annualPay: "45000", relevantDegree: "yes", degreeAwardMonth: "2020-06", contractMonths: "", jobId: "12", title: "x".repeat(900), evil: "1" }, key);
     expect(b).toEqual({ permitType: "general", jobId: "12", offerDetails: { occupationCode: "2231", annualPay: "45000", relevantDegree: "true", degreeAwardMonth: "2020-06", title: "x".repeat(500) }, servicesConsent: true, idempotencyKey: key });
+    expect(buildRequest({ relevantDegree: "yes", "degreeAwardMonth-month": "06", "degreeAwardMonth-year": "2020" }, key).offerDetails.degreeAwardMonth).toBe("2020-06"); // the form's two selects
+    expect(buildRequest({ relevantDegree: "yes", "degreeAwardMonth-month": "", "degreeAwardMonth-year": "" }, key).offerDetails).not.toHaveProperty("degreeAwardMonth");
     const n = buildRequest({ permitType: "other", relevantDegree: "no", degreeAwardMonth: "2020-06", jobId: "1; drop" }, key);
     expect(n).toEqual({ permitType: "critical_skills", offerDetails: { relevantDegree: "false" }, servicesConsent: true, idempotencyKey: key });
   });

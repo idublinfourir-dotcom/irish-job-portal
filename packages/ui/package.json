@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
     "./kit": "./src/kit.tsx",
+    "./month": "./src/month.ts",
     "./motion.css": "./src/motion.css"
   },
   "scripts": {

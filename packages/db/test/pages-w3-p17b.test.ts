@@ -116,8 +116,8 @@ describe("the profile page", () => {
     const put = await call(PROFILE.PUT, "PUT", "/api/candidate/profile", m.cookie, { fullName: "Fake Nurse", occupationCode: "2231", yearsExperience: 4, hasRelevantDegree: true, degreeAwardedMonth: awarded, registrationBody: "nmbi", registrationStatus: "in_progress", locationKind: "ireland", currentStamp: "1G" });
     expect(put.status).toBe(200);
     const h = await render(m.cookie, P.profile);
-    expect(h).toMatch(/<input[^>]*name="degreeMonth"[^>]*type="month"|<input[^>]*type="month"[^>]*name="degreeMonth"/);
-    expect(h).toContain(`value="${awarded.slice(0, 7)}"`);
+    expect(h).toContain('name="degreeMonth-month"'); expect(h).toContain('name="degreeMonth-year"');
+    expect(h).toMatch(new RegExp(`<option[^>]*value="${awarded.slice(5, 7)}"[^>]*selected`)); expect(h).toMatch(new RegExp(`<option[^>]*value="${awarded.slice(0, 4)}"[^>]*selected`));
     expect(text(h)).toMatch(/recent graduate your Critical Skills minimum is €[\d,]+/);
     expect(h).toContain("Nursing and Midwifery Board of Ireland");
     expect(h).toMatch(/<option[^>]*value="2231"[^>]*selected/);
