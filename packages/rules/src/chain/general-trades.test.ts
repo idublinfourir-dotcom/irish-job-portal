@@ -110,3 +110,12 @@ describe("generalRoute for a live trade job (#93): the title, employer, pay, quo
     expect(generalJob("8211", "HGV Driver", "Fake Haulage Ltd", GENERAL)).toBe(true);
   });
 });
+
+describe("go-betweens on the trade route (CH2 hand check, 8 Dec)", () => {
+  it("refuses a farm relief service, a recruiter's description and a subcontractor placing workers", async () => {
+    expect(await run("9111", { title: "Dairy Farm Assistants", employer: "Kilkenny Carlow Farm Relief Services", about: "Providing farm labour", description: pay(36605) })).toMatchObject(REFUSED_6);
+    expect(await run("9111", { title: "Dairy Farm Assistant", employer: "IVAN BOMFIM ARGOLO", about: "Chicken House Cleaning", description: `5 x Dairy Farm Assistant required to work with Ivan Bomfim Argolo, subcontractor of Western Brand Group Unlimited Company. ${pay(42000)}` })).toMatchObject(REFUSED_6);
+    expect(await run("8211", { description: `Our client, Pudaxa Limited, based in Donabate. Full C+E licence required. ${pay(36605)}` })).toMatchObject(REFUSED_6);
+    expect(await run("9111", { title: "Dairy Farm Assistant", employer: "Rook Farm Dairy", about: "Dairy and Farming", description: `Rook Farm Dairy is recruiting two Dairy Farm Assistants. ${pay(36605)}` })).toMatchObject(PASS);
+  });
+});

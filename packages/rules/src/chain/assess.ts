@@ -1,7 +1,7 @@
 // The decision chain: one advert in, one assessment out. Python: prototype/classify.py:194-231 (`run`) and
 // prototype/step0/run_day.py:86-127 (`assess`), sector at run_day.py:56-76. The order the rules run in IS the behaviour.
 import { careRole, privateHouseholdWord } from "../care";
-import { agencyWord, chefException, fastFoodWord } from "../chef";
+import { agencyWord, chefException, fastFoodWord, placementWord } from "../chef";
 import { GENERAL_EXCEPTION_CODES, generalException } from "../general-exceptions";
 import { isAgencyName, isBigCompany, cleanEmployerName, publicPayTier, type PublicPayCandidates } from "../employers";
 import { checkIrishEmployer, locationIsIrelandOnly, postBasedElsewhere } from "../irish";
@@ -307,9 +307,10 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
     out.occupationCode = m.occupationCode;
     out.occupationConfidence = m.confidence;
     // e549b7b, c383f5f: the advertiser's own description (`about`) is read too, and a firm that names or describes itself as an agency is not the employer
+    // CH2: and an advert whose text places the worker with a third party (`placementWord`)
     const about = advert.about ?? "";
     const row = GENERAL_ROUTES[m.occupationCode!];
-    general = m.onCriticalSkillsList === "no" && generalJob(m.occupationCode, title, employer, data.minimums) && row!.notAt(employer, title, description, about) === null && agencyWord(`${employer}\n${about}`) === null && (row!.shown?.(title, description) ?? true);
+    general = m.onCriticalSkillsList === "no" && generalJob(m.occupationCode, title, employer, data.minimums) && row!.notAt(employer, title, description, about) === null && agencyWord(`${employer}\n${about}`) === null && placementWord(description) === null && (row!.shown?.(title, description) ?? true);
     if (m.confidence === "none") stage = "5 occupation not recognised";
     else if (m.onCriticalSkillsList === "no" && !general) stage = "6 not on Critical Skills list";
     else if (m.confidence === "low") stage = "5 unsure occupation (admin queue)";

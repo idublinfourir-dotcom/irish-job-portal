@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agencyWord, chefException, fastFoodWord } from "./index";
+import { agencyWord, chefException, fastFoodWord, placementWord } from "./index";
 
 describe("chefException: DETE's five named chef roles (CH1)", () => {
   it("gives 5 years for executive, head and sous chef, and chef de cuisine", () => {
@@ -56,6 +56,26 @@ describe("agencyWord: a recruitment firm describing itself is not the employer (
   it("stays fast on huge input", () => {
     const t = performance.now();
     agencyWord("recruit ".repeat(100_000));
+    expect(performance.now() - t).toBeLessThan(100);
+  });
+});
+
+describe("the CH2 hand check go-betweens (8 Dec)", () => {
+  it("agencyWord: a recruiter or labour provider by its own description; a restaurant's hiring words stay", () => {
+    for (const t of ["HOLLILANDER LIMITED\nRecruiting Healthcare professionals (Nurses and Healthcare Assistants) to Nursing Homes", "Kilkenny Carlow Farm Relief Services\nProviding farm labour", "Labour supply to farms"])
+      expect(agencyWord(t), t).not.toBeNull();
+    for (const t of ["We are recruiting passionate people for our kitchen", "Dairy farm", "Homecare Providers in Galway city and county", "Farm services Ltd\nDairy Farming"]) expect(agencyWord(t), t).toBeNull();
+  });
+  it("placementWord: a worker placed with a third party; a home care firm's client and a direct employer's subcontractors stay", () => {
+    for (const t of ["5 x Dairy Farm Assistant required to work with Ivan, subcontractor of Western Brand Group Unlimited Company", "FRS Recruitment are currently recruiting on behalf of Lotus Care",
+      "Our client, Pudaxa Limited, based in Donabate, Co. Dublin", "recruiting 20 HGV / Truck Drivers for agency assignments in Dublin"]) expect(placementWord(t), t).not.toBeNull();
+    for (const t of ["Pay due care and attention to all aspects of care duties carried out on behalf of the client", "Work with site supervisors, landscapers, and subcontractors to complete projects",
+      "We support our clients in their own homes", "We are recruiting 4 Computer Numerical Control (CNC) Operators", ""]) expect(placementWord(t), t).toBeNull();
+  });
+  it("stays fast on huge input", () => {
+    const t = performance.now();
+    placementWord("our client ".repeat(100_000));
+    agencyWord("recruiting ".repeat(100_000));
     expect(performance.now() - t).toBeLessThan(100);
   });
 });
