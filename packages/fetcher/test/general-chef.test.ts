@@ -6,6 +6,10 @@ import { CHAIN_RULES_V1, HSE_ENTRY, type ListRules, type Minimums, type PayRules
 import { createTestDb, type TestDb } from "../../db/test/db";
 import { generalBadgeReady, isDue, recheckLive, runBoards, type BoardTask, type Deps } from "../src";
 import { advert, deps, fakeModel, LISTS_V1, NOW, task } from "./helpers";
+import type { Fetch } from "@portal/sources";
+import { fake, reply } from "../../sources/src/ats/testkit";
+import { api, card, DETAIL, hex } from "../../sources/src/jobsireland/testkit";
+import { atsTasks } from "../src";
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
 
@@ -93,5 +97,22 @@ describe("the General chef route on a fetch run (CH1)", () => {
     const [r] = await run([task("jobsireland", `jobsireland-${++n}`, [a])], rules({ general: undefined }));
     expect(r).toMatchObject({ ok: true, rejected: 1, unsaved: [] });
     expect(await look(a.id)).toMatchObject({ result: "rejected", stage: "6 not on Critical Skills list", status: null });
+  });
+});
+
+// Last in the file: its live hotel job must not change the recheck counts above.
+describe("the company description on a real JobsIreland run (CH1)", () => {
+  it("reads the company description through the real JobsIreland adapter: a takeaway and a recruitment firm are refused, a hotel goes live (8 Dec hand check)", async () => {
+    const about = ["Chinese takeaway shop", "Consultory and Recruitment", "Hotel"];
+    const detail = (id: string) => reply({ ...DETAIL, id, positionTitle: "Head Chef", companyName: `Kitchen ${id.slice(-2)} Limited`, companyDescription: about[parseInt(id, 16) - 901],
+      employmentType: { id: "ETY1", name: "Full-time" }, displaySalary: true, actualWages: 38000, jobDescription: "A busy kitchen in Galway. Permanent full-time role." });
+    const { fetch } = fake(api([card(901), card(902), card(903)], { detail }));
+    const tasks = atsTasks({ jobsireland: [["jobsireland", 5]] }, fetch as Fetch, () => {}, async () => {});
+    const [r] = await run(tasks, rules());
+    expect(r).toMatchObject({ ok: true, passed: 1, rejected: 2, unsaved: [] });
+    const row = async (i: number) => (await su(`select f.result, f.stage, j.badge from fetched_advert f left join job j on j.fetched_advert_id = f.id where f.external_id = $1`, [`jobsireland:jobsireland:${hex(i)}`]))[0];
+    expect(await row(901)).toMatchObject({ result: "rejected", stage: "6 not on Critical Skills list", badge: null });
+    expect(await row(902)).toMatchObject({ result: "rejected", stage: "6 not on Critical Skills list", badge: null });
+    expect(await row(903)).toMatchObject({ result: "passed", badge: "general_permit_eligible" });
   });
 });

@@ -277,9 +277,9 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
     const m = await data.matcher(title, description);
     out.occupationCode = m.occupationCode;
     out.occupationConfidence = m.confidence;
-    // e549b7b: the advertiser's own description (`about`) is read too, and a recruitment firm describing itself is not the employer
+    // e549b7b, c383f5f: the advertiser's own description (`about`) is read too, and a firm that names or describes itself as an agency is not the employer
     const about = advert.about ?? "";
-    general = m.onCriticalSkillsList === "no" && generalJob(m.occupationCode, title, employer, data.minimums) && GENERAL_ROUTES[m.occupationCode!]!.notAt(employer, title, description, about) === null && agencyWord(about) === null;
+    general = m.onCriticalSkillsList === "no" && generalJob(m.occupationCode, title, employer, data.minimums) && GENERAL_ROUTES[m.occupationCode!]!.notAt(employer, title, description, about) === null && agencyWord(`${employer}\n${about}`) === null;
     if (m.confidence === "none") stage = "5 occupation not recognised";
     else if (m.onCriticalSkillsList === "no" && !general) stage = "6 not on Critical Skills list";
     else if (m.confidence === "low") stage = "5 unsure occupation (admin queue)";
