@@ -10,7 +10,7 @@ import { COUNTIES, SECTORS, SORTS, capFirst, contractText, euro, headingParts, j
 import { Dot, Hl, Join, wrap } from "./parts";
 
 export type ListRead =
-  | { ok: true; jobs: CardJob[]; next: string | null; previous: string | null; count: Count | null; signInForMore: boolean }
+  | { ok: true; jobs: CardJob[]; next: string | null; previous: string | null; count: Count | null; signInForMore: boolean; byAdvert?: boolean }
   | { ok: false; status: number; code: string; retryAfter?: number };
 export type SearchProps = {
   state: SearchState; now: Date; list: ListRead; signedIn: boolean; savedIds: string[];
@@ -249,6 +249,10 @@ export function SearchView(p: SearchProps) {
               </div>
             )}
             {!list.ok && <Problem list={list} state={state} />}
+            {/* SR1: no title, employer or occupation matched, so these are adverts that mention the keyword */}
+            {list.ok && list.byAdvert && !none && f.q && (
+              <Notice kind="info" title={`No job titles match “${f.q.length > 30 ? `${f.q.slice(0, 29)}…` : f.q}”`}>These jobs mention it in the advert.</Notice>
+            )}
             {list.ok && list.jobs.map((j) => (visitor ? <VisitorCard key={j.id} job={j} now={p.now} path={path} /> : <ResultCard key={j.id} job={j} now={p.now} signedIn={p.signedIn} saved={saved.has(j.id)} path={path} />))}
             {list.ok && list.signInForMore && !none && <SignInBox shown={list.jobs.length} count={total} path={path} />}
             {list.ok && p.signedIn && (list.next || list.previous) && (

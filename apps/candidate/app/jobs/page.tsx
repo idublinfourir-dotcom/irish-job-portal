@@ -18,7 +18,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   return meta(searchTitle(state.filters), searchDescription(state.filters), staticPath("jobs")!, isFilteredSearch(Object.fromEntries(readQuery(state))));
 }
 
-type Answer = { jobs: CardJob[]; next: string | null; previous: string | null; count: { n: number; more: boolean } | null; signInForMore: boolean };
+type Answer = { jobs: CardJob[]; next: string | null; previous: string | null; count: { n: number; more: boolean } | null; signInForMore: boolean; byAdvert?: boolean };
 const asList = (r: Awaited<ReturnType<typeof readJobs>>): ListRead => (r.ok ? { ok: true, ...(r.data as Answer) } : { ok: false, status: r.status, code: r.code, ...("retryAfter" in r ? { retryAfter: r.retryAfter } : {}) });
 
 export default async function Page({ searchParams }: Props) {

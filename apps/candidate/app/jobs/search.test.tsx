@@ -128,6 +128,23 @@ describe("signed in", () => {
   });
 });
 
+describe("advert fallback (SR1)", () => {
+  it("says when no title matched and the jobs only mention the keyword in the advert, for a visitor and a candidate", () => {
+    for (const signedIn of [false, true]) {
+      const h = view({ signedIn, state: parseSearch({ q: "python" }), list: ok({ byAdvert: true }) });
+      expect(h).toMatch(/<div role="status" data-notice="info"[^>]*>[\s\S]*No job titles match “python”[\s\S]*These jobs mention it in the advert\./);
+    }
+  });
+  it("says nothing on a title match, an empty list or without the flag, and keeps a long or hostile keyword short and escaped", () => {
+    expect(view({ state: parseSearch({ q: "nurse" }), list: ok({ byAdvert: false }) })).not.toContain("No job titles match");
+    expect(view({ state: parseSearch({ q: "nurse" }), list: ok() })).not.toContain("No job titles match");
+    expect(view({ state: parseSearch({ q: "python" }), list: ok({ byAdvert: true, jobs: [] }) })).not.toContain("No job titles match");
+    const h = view({ state: parseSearch({ q: `<script>alert(1)</script> ${"x".repeat(60)}` }), list: ok({ byAdvert: true }) });
+    expect(h).toContain("No job titles match “&lt;script&gt;alert(1)&lt;/script&gt; xxx…”");
+    expect(h).not.toContain("<script>alert");
+  });
+});
+
 describe("empty and errors", () => {
   it("shows the empty state with clear, alert and the newest sponsor jobs", () => {
     const h = view({ list: ok({ jobs: [], count: { n: 0, more: false } }), newest: [card({ id: "9", title: "Chef", badge: "sponsor_confirmed" })] });

@@ -37,7 +37,7 @@ describe("the cap decision", () => {
   });
   it("a visitor's list asks the database for 7 rows (6 and one to know there are more), a candidate's for 21", async () => {
     const v = fakeDb(), c = fakeDb();
-    expect(await jobsRead(v as never, q(), true)).toEqual({ jobs: [], next: null, previous: null, count: { n: 0, more: false }, signInForMore: false });
+    expect(await jobsRead(v as never, q(), true)).toEqual({ jobs: [], next: null, previous: null, count: { n: 0, more: false }, byAdvert: false, signInForMore: false });
     await jobsRead(c as never, q(), false);
     expect(v.texts[0]).toContain(`limit ${VISITOR_JOBS + 1}) page`);
     expect(c.texts[0]).toContain(`limit ${PAGE_SIZE + 1}) page`);

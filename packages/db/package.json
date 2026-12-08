@@ -25,6 +25,7 @@
     "db:test:down": "sh test/test-db.sh down"
   },
   "dependencies": {
+    "@portal/matcher": "*",
     "@portal/rules": "*",
     "@vercel/functions": "3.11.0",
     "aws4fetch": "1.0.20",
