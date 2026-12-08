@@ -10,14 +10,10 @@ class El {
   kids: El[] = [];
   parent?: El;
   textContent = "";
-  className = "";
-  offsetHeight = 30;
   rect = { top: 0, left: 10, width: 100, height: 30 };
   qs: Record<string, El> = {};
-  static throwOnAnimate = false;
   animate = vi.fn((...args: unknown[]) => {
     void args;
-    if (El.throwOnAnimate) throw new Error("animate failed");
     return { finished: Promise.resolve(), cancel: vi.fn() };
   });
   setAttribute(k: string) { this.attrs.add(k); }
@@ -27,27 +23,24 @@ class El {
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); }
   contains(o: El) { for (let n: El | undefined = o; n; n = n.parent) if (n === this) return true; return false; }
   getBoundingClientRect() { return this.rect; }
-  cloneNode() { const c = new El(); c.rect = { ...this.rect }; return c; }
   querySelector(s: string) { return this.qs[s] ?? null; }
   addEventListener() {}
   removeEventListener() {}
 }
 
-let lists: Record<string, El[]>, doc: { documentElement: El; body: El }, io: { cb: (e: unknown[]) => void; observed: Set<El>; disconnect: () => void }, store: Map<string, string>, reduce: boolean, webdriver: boolean;
+let lists: Record<string, El[]>, doc: { documentElement: El; body: El }, io: { cb: (e: unknown[]) => void; observed: Set<El>; disconnect: () => void }, reduce: boolean;
 const listeners = new Map<string, () => void>();
 const fire = (...els: El[]) => io.cb(els.map((target) => ({ target, isIntersecting: true })));
 const mk = (top: number, height = 100) => { const e = new El(); e.rect = { top, left: 0, width: 300, height }; return e; };
-const LOGO = 'a[aria-label$=", home"]';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-  El.throwOnAnimate = false; reduce = false; webdriver = false; lists = {}; store = new Map(); listeners.clear();
+  reduce = false; lists = {}; listeners.clear();
   doc = { documentElement: new El(), body: new El() };
-  doc.documentElement.style.overflow = "";
   io = undefined as never;
   vi.stubGlobal("document", {
     ...doc,
-    createElement: () => new El(),
+    createElement: vi.fn(() => new El()),
     querySelectorAll: (s: string) => lists[s] ?? [],
     querySelector: (s: string) => lists[s]?.[0] ?? null,
   });
@@ -60,22 +53,17 @@ beforeEach(() => {
   }
   vi.stubGlobal("IntersectionObserver", IO);
   vi.stubGlobal("matchMedia", () => ({ matches: reduce }));
-  vi.stubGlobal("navigator", { get webdriver() { return webdriver; } });
-  vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
-  vi.stubGlobal("location", { pathname: "/" });
   vi.stubGlobal("requestAnimationFrame", (f: (t: number) => void) => setTimeout(() => f(performance.now()), 16));
   vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   vi.stubGlobal("innerHeight", 800);
   vi.stubGlobal("scrollY", 0);
   vi.stubGlobal("scrollTo", vi.fn());
-  vi.stubGlobal("getComputedStyle", () => ({ backgroundColor: "rgb(0, 0, 0)" }));
   vi.stubGlobal("addEventListener", (e: string, f: () => void) => listeners.set(e, f));
   vi.stubGlobal("removeEventListener", (e: string) => listeners.delete(e));
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 // the fake `document` above copies body and documentElement by reference, so reach them through doc
-const docEl = () => doc.documentElement, body = () => doc.body;
-const logo = () => { const l = mk(10, 30); lists[LOGO] = [l]; return l; };
+const docEl = () => doc.documentElement;
 
 describe("count-up text", () => {
   it("keeps prefix and suffix and formats like en-IE", () => {
@@ -141,87 +129,23 @@ describe("scroll reveals", () => {
   it("reduced motion does nothing", () => {
     reduce = true;
     const s = mk(2000);
-    lists["main section, main h2, [data-lift]"] = [s]; logo();
+    lists["main section, main h2, [data-lift]"] = [s];
     mountMotion(null);
     expect(s.attrs.has("data-rv")).toBe(false);
     expect(s.animate).not.toHaveBeenCalled();
-    expect(body().kids).toHaveLength(0);
-    expect(store.size).toBe(0);
   });
 });
 
-describe("preloader", () => {
-  it("runs once per device, never locks scroll, and is gone within 1.2 s", () => {
-    logo();
-    const stop = mountMotion(null);
-    expect(body().kids).toHaveLength(1);
-    expect(docEl().style.overflow).toBe("");
-    expect([...store.keys()]).toEqual(["portal-pre"]);
-    vi.advanceTimersByTime(1200);
-    expect(body().kids).toHaveLength(0);
-    stop();
+describe("first load (preloader removed 8 Dec 2026)", () => {
+  it("puts no overlay on the page and animates no header or heading", () => {
+    const head = new El(), h1 = new El(), logo = mk(10, 30);
+    lists = { header: [head], h1: [h1], 'a[aria-label$=", home"]': [logo] };
     mountMotion(null);
-    expect(body().kids).toHaveLength(0); // second load on the device: no overlay
-  });
-  it("runs on the home page only", () => {
-    logo();
-    for (const p of ["/jobs", "/account", "/jobs/x"]) {
-      vi.stubGlobal("location", { pathname: p });
-      mountMotion(null);
-      expect(body().kids).toHaveLength(0);
-      expect(store.size).toBe(0);
-    }
-  });
-  it("is skipped with no logo, with a webdriver browser, and when storage is blocked it still runs", () => {
-    mountMotion(null);
-    expect(body().kids).toHaveLength(0);
-    webdriver = true; logo();
-    mountMotion(null);
-    expect(body().kids).toHaveLength(0);
-    webdriver = false;
-    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
-    mountMotion(null);
-    expect(body().kids).toHaveLength(1);
-  });
-  it("fails open when animate throws halfway", () => {
-    logo();
-    El.throwOnAnimate = true;
-    mountMotion(null);
-    expect(body().kids).toHaveLength(1);
-    vi.advanceTimersByTime(900); // the fill ends, the fly calls animate, it throws
-    expect(body().kids).toHaveLength(0);
-    expect(docEl().style.overflow).toBe("");
-  });
-  it("the hard timeout removes the overlay and restores scroll even if the frames never run", () => {
-    logo();
-    vi.stubGlobal("requestAnimationFrame", () => 1);
-    docEl().style.overflow = "scroll";
-    mountMotion(null);
-    expect(docEl().style.overflow).toBe("scroll");
-    vi.advanceTimersByTime(1900);
-    expect(body().kids).toHaveLength(1);
-    vi.advanceTimersByTime(200);
-    expect(body().kids).toHaveLength(0);
-    expect(docEl().style.overflow).toBe("scroll"); // never touched
-  });
-  it("clears the server cover (data-pre) on mount, whether the preloader runs or not", () => {
-    docEl().setAttribute("data-pre");
-    mountMotion(null);
-    expect(docEl().hasAttribute("data-pre")).toBe(false);
-    logo(); docEl().setAttribute("data-pre");
-    mountMotion(null);
-    expect(body().kids).toHaveLength(1); // the JS overlay is on before the cover goes
-    expect(docEl().hasAttribute("data-pre")).toBe(false);
-  });
-  it("cleanup mid-flight removes the overlay and starts nothing new", () => {
-    logo();
-    const stop = mountMotion(null);
-    vi.advanceTimersByTime(300);
-    stop();
-    expect(body().kids).toHaveLength(0);
-    expect(docEl().style.overflow).toBe("");
-    vi.advanceTimersByTime(7000);
-    expect(io).toBeUndefined();
+    vi.advanceTimersByTime(3000);
+    expect(document.createElement).not.toHaveBeenCalled();
+    expect(doc.body.kids).toHaveLength(0);
+    expect(head.animate).not.toHaveBeenCalled();
+    expect(h1.animate).not.toHaveBeenCalled();
   });
 });
 
@@ -253,9 +177,7 @@ describe("server HTML", () => {
 
 describe("security", () => {
   const src = readFileSync(new URL("./motion.tsx", import.meta.url), "utf8");
-  it("builds DOM nodes only: no innerHTML, eval, outside origin, cookie or other storage", () => {
-    expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|eval\(|new Function|document\.write|document\.cookie|sessionStorage|fetch\(|sendBeacon/);
-    expect([...src.matchAll(/https?:\/\/[^'"`\s)]+/g)].map((m) => m[0])).toEqual(["http://www.w3.org/2000/svg"]); // the data: SVG's namespace, not a request
-    expect([...src.matchAll(/localStorage\.(\w+)\(([^)]*)\)/g)].map((m) => m[2])).toEqual(["FLAG", "FLAG, \"1\""]);
+  it("writes no markup and reaches nothing outside: no innerHTML, eval, URL, cookie or storage", () => {
+    expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|eval\(|new Function|document\.write|document\.cookie|localStorage|sessionStorage|fetch\(|sendBeacon|https?:/);
   });
 });

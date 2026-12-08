@@ -1,15 +1,11 @@
 "use client";
-// FM1 page motion: scroll reveals, count-up, the once-per-device home-page preloader and intro, the scroll-to-top button. Web Animations API plus motion.css, no library.
-// Everything is added by JS after mount; the server HTML holds the final text and no hidden element. It always fails open: whatever throws, the overlay goes and scroll returns.
+// FM1 page motion: scroll reveals, count-up, the scroll-to-top button. Web Animations API plus motion.css, no library.
+// Everything is added by JS after mount; the server HTML holds the final text and no hidden element.
+// The home-page logo preloader and header intro were removed on 8 Dec 2026: on first load they read as a flicker and a stall.
 import { useEffect, useRef } from "react";
 
 const EASE = "cubic-bezier(.23,1,.32,1)";
-const FLAG = "portal-pre";
-const FILL = 600, SETTLE = 100, FLY = 300, HARD = 2000; // about 1 s in all (PERF-2); scroll is never locked
-const LOGO = 'a[aria-label$=", home"]';
 const RISE = [{ opacity: 0, transform: "translateY(28px) scale(.97)", filter: "blur(4px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }];
-const fillAt = (t: number) => (t < 0.72 ? 0.8 * (1 - (1 - t / 0.72) ** 2) : 0.8 + 0.2 * ((u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2))((t - 0.72) / 0.28));
-const wave = (a: number) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='120' height='400'><path d='M0 12 Q30 ${12 - a} 60 12 T120 12 V400 H0Z'/></svg>`)}")`;
 const media = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 
 /** "€40,904" at progress p (0 to 1) of a count-up, ease-out quart; null when the text holds no number. */
@@ -27,10 +23,10 @@ export function mountMotion(btn: HTMLButtonElement | null): () => void {
   const anims: Animation[] = [];
   const timers: ReturnType<typeof setTimeout>[] = [];
   const counted = new Map<Element, string>();
-  let raf = 0, io: IntersectionObserver | undefined, overlay: HTMLElement | undefined, started = false;
+  let raf = 0, io: IntersectionObserver | undefined;
 
-  const play = (el: Element, kf: Keyframe[], ms: number, delay = 0, easing = EASE) => {
-    const a = el.animate(kf, { duration: ms, delay, easing, fill: "both" });
+  const play = (el: Element, kf: Keyframe[], ms: number, delay = 0) => {
+    const a = el.animate(kf, { duration: ms, delay, easing: EASE, fill: "both" });
     anims.push(a);
     void a.finished.then(() => a.cancel(), () => {}); // the end frame equals the static page, so drop the fill and let CSS hover work again
     return a;
@@ -55,8 +51,7 @@ export function mountMotion(btn: HTMLButtonElement | null): () => void {
 
   // Scroll reveals and count-ups: one observer. Anything already in the viewport (or taller than 5 screens, which .12 could never reach) is left alone.
   const startScroll = () => {
-    if (started || reduce || typeof IntersectionObserver !== "function") return;
-    started = true;
+    if (reduce || typeof IntersectionObserver !== "function") return;
     const all = [...document.querySelectorAll<HTMLElement>("main section, main h2, [data-lift]")];
     const blocks = all.filter((el) => !all.some((p) => p !== el && p.contains(el)));
     const counters = [...document.querySelectorAll("[data-count]")];
@@ -77,74 +72,6 @@ export function mountMotion(btn: HTMLButtonElement | null): () => void {
     counters.forEach((el) => io?.observe(el));
   };
 
-  const intro = () => {
-    const head = document.querySelector("header");
-    if (head) play(head, [{ opacity: 0, transform: "translateY(-10px) scale(.985)" }, { opacity: 1, transform: "none" }], 600);
-    const h1 = document.querySelector("h1");
-    if (h1) play(h1, [{ opacity: 0 }, { opacity: 1 }], 200, 80);
-  };
-
-  const finish = () => {
-    timers.forEach(clearTimeout);
-    cancelAnimationFrame(raf);
-    overlay?.remove();
-    overlay = undefined;
-    startScroll();
-  };
-
-  // Preloader: water fills the logo, settles, then the logo flies onto the real one. Home page only, once per device (localStorage).
-  const preload = () => {
-    if (reduce || navigator.webdriver || location.pathname !== "/") return false;
-    const real = [...document.querySelectorAll<HTMLElement>(LOGO)].find((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
-    if (!real) return false;
-    try { if (localStorage.getItem(FLAG)) return false; localStorage.setItem(FLAG, "1"); } catch { /* storage blocked: run it every load, harmless */ }
-    const guard = (fn: () => void) => () => { try { fn(); } catch { finish(); } };
-    try {
-      const mk = document.createElement("div");
-      mk.className = "mo-mk";
-      const copy = (cls: string) => {
-        const c = real.cloneNode(true) as HTMLElement;
-        c.removeAttribute("href"); c.removeAttribute("aria-label"); c.setAttribute("aria-hidden", "true"); c.className += ` ${cls}`; // keep the logo's own font classes
-        c.style.display = "block";
-        return c;
-      };
-      const base = copy("mo-base"), fill = copy("mo-fill");
-      mk.append(base, fill);
-      overlay = document.createElement("div");
-      overlay.className = "mo-pre";
-      overlay.setAttribute("aria-hidden", "true");
-      overlay.append(mk);
-      document.body.append(overlay);
-      timers.push(setTimeout(finish, HARD)); // the hard stop, whatever else happens
-      scrollTo(0, 0);
-      const K = 2.6;
-      mk.style.transform = `translate(0px,0px) scale(${K})`;
-      const H = fill.offsetHeight, t0 = performance.now();
-      let lastA = -1;
-      const step = (now: number) => guard(() => {
-        const el = now - t0, p = fillAt(Math.min(1, el / FILL));
-        const amp = Math.round((4 + 6 * (1 - p)) * (1 - Math.min(1, Math.max(0, (el - FILL) / SETTLE))) * 2) / 2;
-        if (amp !== lastA) { fill.style.webkitMaskImage = fill.style.maskImage = wave(amp); lastA = amp; }
-        fill.style.webkitMaskPosition = fill.style.maskPosition = `${(el * 0.07) % 60}px ${(H + 7) * (1 - p) - 7 * p - 6}px`;
-        if (el < FILL + SETTLE) raf = requestAnimationFrame(step); else fly();
-      })();
-      const fly = () => {
-        if (!overlay) return;
-        const o = overlay, t = real.getBoundingClientRect(), m = mk.getBoundingClientRect();
-        base.style.opacity = "0";
-        const to = `translate(${t.left - m.left}px,${t.top - m.top}px) scale(1)`;
-        play(mk, [{ transform: `translate(0px,0px) scale(${K})` }, { transform: to }], FLY, 0, "cubic-bezier(.76,0,.24,1)");
-        mk.style.transform = to;
-        play(o, [{ backgroundColor: getComputedStyle(o).backgroundColor }, { backgroundColor: "transparent" }], FLY * 0.75, FLY * 0.2);
-        o.style.background = "transparent";
-        later(guard(() => { intro(); startScroll(); }), FLY * 0.25);
-        later(finish, FLY + 30);
-      };
-      raf = requestAnimationFrame(step);
-    } catch { finish(); }
-    return true;
-  };
-
   if (btn) {
     const bar = btn.querySelector<SVGCircleElement>(".mo-bar")!, C = 2 * Math.PI * 22;
     bar.style.strokeDasharray = String(C);
@@ -160,12 +87,11 @@ export function mountMotion(btn: HTMLButtonElement | null): () => void {
     offs.push(() => removeEventListener("scroll", onScroll), () => btn.removeEventListener("click", onClick));
   }
 
-  if (!preload()) startScroll(); // with the preloader, the scroll layer starts at the fly
-  root.removeAttribute("data-pre"); // the server cover (pre-cover.tsx) goes: the overlay, when it runs, is already on top
+  startScroll();
 
   return () => {
-    started = true; // no new observer after cleanup
-    finish();
+    timers.forEach(clearTimeout);
+    cancelAnimationFrame(raf);
     anims.forEach((a) => a.cancel());
     io?.disconnect();
     counted.forEach((txt, el) => { el.textContent = txt; });

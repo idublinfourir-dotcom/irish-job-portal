@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { headers } from "next/headers";
 import { DM_Sans, Outfit } from "next/font/google";
-import { ADMIN_ROLES, AdminShell, Motion, PRE_SCRIPT, SITE_NAME, type AdminRole } from "@portal/ui";
+import { ADMIN_ROLES, AdminShell, Motion, SITE_NAME, type AdminRole } from "@portal/ui";
 import { readSidebar } from "../lib/data";
 import "./globals.css";
 
@@ -23,13 +22,9 @@ const isRole = (r: string): r is AdminRole => (ADMIN_ROLES as readonly string[])
  */
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const me = await readSidebar();
-  const nonce = (await headers()).get("x-nonce") ?? undefined; // set by proxy.ts
   return (
     <html lang="en" suppressHydrationWarning className={`${outfit.variable} ${dmSans.variable}`}>
       <body>
-        {/* PreCover with the request's nonce (SEC-15, 30 Nov 2026): Next stamps only its own scripts; this inline one is ours. */}
-        <script nonce={nonce}>{PRE_SCRIPT}</script>
-        <div className="mo-cover" hidden aria-hidden="true" />
         {me ? (
           <AdminShell roles={me.roles.filter(isRole)} name={me.name} counts={me.counts}>
             {children}

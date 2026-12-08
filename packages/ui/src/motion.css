@@ -1,13 +1,5 @@
 /* Page motion (FM1). JS adds data-rv to blocks that start below the fold and removes it as they enter; nothing is hidden in the server HTML. */
 [data-rv] { opacity: 0; }
-.mo-pre { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; background: var(--color-cream); pointer-events: none; }
-/* The first-visit cover (pre-cover.tsx): shown only while html[data-pre], under the JS overlay; the 2 s stop matches HARD in motion.tsx. */
-html[data-pre] .mo-cover { display: block; position: fixed; inset: 0; z-index: 2147482999; background: var(--color-cream); animation: mo-cover-off 0s 2s forwards; }
-@keyframes mo-cover-off { to { visibility: hidden; } }
-.mo-mk { position: relative; transform-origin: 0 0; will-change: transform; user-select: none; pointer-events: none; }
-.mo-mk, .mo-mk * { color: var(--color-deep-green) !important; text-decoration: none; }
-.mo-base { opacity: 0.12; }
-.mo-fill { position: absolute; inset: 0; mask-repeat: repeat-x; -webkit-mask-repeat: repeat-x; mask-size: 60px 200px; -webkit-mask-size: 60px 200px; }
 .mo-stt { all: unset; box-sizing: border-box; position: fixed; right: 32px; bottom: 64px; z-index: 9998; width: 48px; height: 48px; cursor: pointer; border-radius: 50%;
   visibility: hidden; opacity: 0; transform: translateY(12px); pointer-events: none;
   transition: opacity 0.3s cubic-bezier(0.23, 1, 0.32, 1), transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), visibility 0s 0.3s; }
