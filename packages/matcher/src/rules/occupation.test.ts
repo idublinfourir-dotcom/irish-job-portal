@@ -446,3 +446,49 @@ describe("suggestCodes (P5: the posting form's code suggestion)", () => {
     expect(ms).toBeLessThan(HOSTILE_BUDGET_MS);
   });
 });
+
+// CH2 (8 December 2026): the trade rules (tradeRules.ts). Made-up titles; the live ones were checked in the planning folder (step16/build/ch2).
+describe("CH2 trade rules: DETE's named exceptions get their Ineligible code", () => {
+  it.each([
+    ["HGV Driver", "8211"], ["HGV/Artic Truck Driver", "8211"], ["Heavy Goods Vehicle (HGV) Drivers", "8211"], ["Artic Driver", "8211"], ["Lorry Driver", "8211"],
+    ["Class 1 Driver", "8211"], ["Category C Driver", "8211"], ["Driver (HGV)", "8211"], ["HGV Drivers required for Example Haulage Limited", "8211"],
+    ["Bus Driver - Nenagh", "8213"], ["Bus & Coach Drivers", "8213"], ["Coach Driver", "8213"],
+    ["Dairy Farm Assistant", "9111"], ["Experienced Pig Farm Assistants", "9111"],
+    ["Meat Processing Operative", "8111"], ["Experienced Meat Processor Operative", "8111"], ["Meat Deboner", "8111"], ["Butcher/De boner", "8111"], ["Meat Boners & Trimmers", "8111"], ["Seafood Operative", "8111"], ["Seafood Processing Operative", "8111"],
+    ["Steel Fixer", "5319"], ["Curtain Waller", "5319"], ["Fencing Erector", "5319"], ["Fencing Operator", "5319"], ["Plastic Lining Technician", "5319"],
+    ["Fish Filleter", "5433"], ["Horticulture Worker", "9119"], ["Horticultural operative", "9119"], ["Concrete Pump Operator", "8229"],
+    ["CNC Operator", "8125"], ["CNC Machine Operator", "8125"], ["Computer Numerical Control Operatives", "8125"], ["Folding Operator (CNC)", "8125"],
+  ])("%s is %s, not on the Critical Skills list", (title, code) => {
+    expect(occupation(title, "")).toEqual(m(code, "no", "high"));
+  });
+
+  it.each([
+    "HGV Mechanic", "HGV Technician", "Heavy Goods Vehicle (HGV) Mechanics", "HGV Driver Trainer", "HGV Fleet Manager", "Delivery Driver", "Crane Driver", "Tractor Driver", "Business Driver Analyst",
+    "Bus Mechanic", "School Bus Supervisor", "Dairy Assistant Manager", "Assistant Farm Manager", "Farm Worker", "Pig Farm Section Manager", "Concrete Finisher", "Butcher",
+    "CNC Machinist", "CNC Machinist / Operator", "CNC Setter Operator", "CNC Programmer", "CNC Engineer", "Organic horticulturist worker", "Seasonal Fruit Farm Operatives",
+  ])("%s is not taken by a trade rule", (title) => {
+    expect(occupation(title, "").occupationCode).not.toMatch(/^(8211|8213|9111|8111|5319|5433|9119|8229|8125)$/);
+  });
+
+  it("keeps the answer of a title an earlier rule codes (first match wins)", () => {
+    expect(occupation("Kitchen Porter", "")).toEqual(m("ineligible-health", "no", "high")); // rule 2 (porter), before the trade rules
+    expect(occupation("Chef de Partie", "")).toEqual(m("5434", "no", "high"));
+    expect(occupation("Warehouse Operator", "")).toEqual(m("non-cs-other", "no", "high"));
+    expect(occupation("Paramedic", "")).toEqual(m("3213", "yes", "high")); // PHECC paramedics are Critical Skills code 3213, not 6142
+  });
+
+  it("is safe on hostile, huge and unicode titles", () => {
+    for (const t of ["hgv ".repeat(60), "driver ".repeat(60), "cnc ".repeat(60), "pig ".repeat(60), "steel ".repeat(60), "\u0000HGV‮Driver", "ＨＧＶ Ｄｒｉｖｅｒ", "𝐇𝐆𝐕 driver", "é".repeat(10_000), "x".repeat(100_000), "bus".concat("&".repeat(100_000)), "bus ".repeat(25_000), "hgv ".repeat(25_000) + "driver", "cnc ".repeat(25_000) + "operator", "dairy ".repeat(25_000) + "farm"]) {
+      const t0 = performance.now();
+      occupation(t, "");
+      expect(performance.now() - t0, t.slice(0, 12)).toBeLessThan(HOSTILE_BUDGET_MS);
+    }
+    expect(occupation("ＨＧＶ Ｄｒｉｖｅｒ", "").occupationCode).toBe("none");
+  });
+});
+
+describe("CH2 operative titles", () => {
+  it.each([["Concrete Pump Operative", "8229"], ["Fencing Operative", "5319"]])("%s is coded %s", (title, code) => {
+    expect(occupation(title, "").occupationCode).toBe(code);
+  });
+});
