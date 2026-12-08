@@ -37,6 +37,10 @@ describe("checkApproveInput", () => {
     expect(checkApproveInput({ occupationCode: "1225", salaryLow: 45000, contractConfirmed: true }, LISTS)).toEqual({ staff: { contractConfirmed: true, salary: { low: 45000, high: 45000 } }, onList: "no" });
     expect(checkApproveInput({ occupationCode: "2134", salaryLow: 45000, salaryHigh: 50000 }, LISTS).staff.salary).toEqual({ low: 45000, high: 50000 });
   });
+  it("CH2: a code with a General route on neither list (6145) is answered not on the list; another code on neither list is still refused", () => {
+    expect(checkApproveInput({ occupationCode: "6145" }, LISTS).onList).toBe("no");
+    expect(listAnswer(LISTS, "6145")).toBeNull(); // the manual posting's answer is unchanged
+  });
   it("refuses bad codes, pay and flags", () => {
     expect(why(() => checkApproveInput({ occupationCode: "9999" }, LISTS))).toBe("bad_occupation_code");
     expect(why(() => checkApproveInput({ occupationCode: "21345" }, LISTS))).toBe("bad_occupation_code");

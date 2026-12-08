@@ -431,7 +431,7 @@ export type JobPage = {
   postedAt: Date; closesAt: Date | null; // null: a fetched job has no life limit
   advertText: string | null;
   employer: { id: string; slug: string; name: string; website: string | null; logoUrl: string | null; shortDescription: string | null; kind: string };
-  /** The badge: 'critical_skills_eligible', 'general_permit_eligible' (a fetched chef job on the General permit, CH1), or 'sponsor_confirmed' on an employer's signed job, or null. */
+  /** The badge: 'critical_skills_eligible', 'general_permit_eligible' (a fetched chef or care worker job on the General permit, CH1, CH2), or 'sponsor_confirmed' on an employer's signed job, or null. */
   badge: string | null;
   /** "Sponsored {permits} permits since {since}" (#152): DETE permits of the last 5 years from a confirmed link. null when not linked or none. */
   sponsored: { permits: number; since: number } | null;

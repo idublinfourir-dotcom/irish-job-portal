@@ -40,9 +40,11 @@ export function criticalSkillsResult(choice: DegreeChoice, m: Minimums, pay: Pay
   const minimum = choice === "relevant" ? m.criticalSkills : choice === "last_12_months" ? m.graduate : m.nonList;
   return minimum === null ? { kind: "route_closed" } : against(pay, minimum);
 }
+/** The General minimum of a code: the lower one for a code at the lower rate, else the standard one (null until the rules carry General figures). */
+export const generalMinimumOf = (m: Minimums, code: string | null) => (code !== null && m.generalLowerCodes?.includes(code) && m.generalLower !== null ? m.generalLower : m.general);
 /** A General permit job: one minimum (or the lower one for its code), no degree question. null until the rules carry General figures. */
 export function generalResult(m: Minimums, code: string | null, pay: Pay): DegreeResult | null {
   if (pay.passRoute === "public_pay") return { kind: "public_pay" };
-  const minimum = code !== null && m.generalLowerCodes?.includes(code) && m.generalLower !== null ? m.generalLower : m.general;
+  const minimum = generalMinimumOf(m, code);
   return minimum === null ? null : against(pay, minimum);
 }

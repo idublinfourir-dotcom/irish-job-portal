@@ -351,6 +351,23 @@ describe("approve: a chef role DETE excepts, on the General permit (CH1)", () =>
   });
 });
 
+describe("approve: a care worker (6145, neither list) on the General permit (CH2)", () => {
+  const GENERAL = { ...RULES, chain: { ...RULES.chain, minimums: { ...RULES.chain.minimums, general: 36605, generalLower: 32691, generalLowerCodes: ["6145"], generalQuotaFullCodes: [] } } };
+  const care = { title: "Healthcare Assistant", text: "Our nursing home in Cork. The salary is €32,691 a year, 39 hours a week." };
+  it("the dry run and the approval give the General badge and permit at the lower minimum", async () => {
+    const c = await claimed(care);
+    expect(await dryRunApprove(admin(), c.staff, c.item, { occupationCode: "6145" }, GENERAL)).toMatchObject({ wouldPublish: true, badge: "general_permit_eligible", stage: "PASS (General permit care, salary stated)" });
+    expect(await approve(admin(), c.staff, c.item, { occupationCode: "6145" }, GENERAL)).toEqual({ jobId: c.job, passRoute: "stated_pay" });
+    expect((await su("select status, badge, permit_type, pass_route, sector from job where id = $1", [c.job])).rows[0]).toEqual({ status: "live", badge: "general_permit_eligible", permit_type: "general", pass_route: "stated_pay", sector: "care" });
+  });
+  it("with no General minimum in force, or a private household, the care job stays refused at stage 6", async () => {
+    const c = await claimed(care);
+    expect(await refusal(approve(admin(), c.staff, c.item, { occupationCode: "6145" }, RULES))).toBe("rules_failed: 6 not on Critical Skills list");
+    const d = await claimed({ title: "Home Carer", text: "To care for my father at home. The salary is €33,000 a year." });
+    expect(await refusal(approve(admin(), d.staff, d.item, { occupationCode: "6145" }, GENERAL))).toBe("rules_failed: 6 not on Critical Skills list");
+  });
+});
+
 describe("reject", () => {
   it("closes the job the way a staff removal does, closes the item and writes one audit row with the reason code", async () => {
     const c = await claimed();

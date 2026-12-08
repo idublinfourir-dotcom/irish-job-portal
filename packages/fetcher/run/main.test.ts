@@ -100,6 +100,14 @@ describe("the General chef route waits for migration 0084", () => {
     const call = db.query.mock.calls.filter(([q]) => q === RECHECK) as unknown as [string, unknown[]][];
     expect(call.map(([, p]) => p)).toEqual(closes.length ? [closes] : []);
   });
+  // CH2: the care route reads the lower minimum, but the switch blanks `general` only: generalMinimum fails closed on it, so care is off too
+  const care = { ...chef, id: "10", title: "Healthcare Assistant", employer_name: "Fake Nursing Home Ltd", occupation_code: "6145", salary_low: 32_691 };
+  it.each([[true, []], [false, [["10"], [null]]]])("database ready %s: a live General care job is rechecked on the General route", async (ready, closes) => {
+    const { deps, db } = setUp(general, [care], ready);
+    await main(deps as never);
+    const call = db.query.mock.calls.filter(([q]) => q === RECHECK) as unknown as [string, unknown[]][];
+    expect(call.map(([, p]) => p)).toEqual(closes.length ? [closes] : []);
+  });
 });
 
 // W1b: the kinds of one run. The fake database refuses every board, so each task's report shows which boards the run tried.

@@ -10,3 +10,4 @@ export * from "./current";
 export * from "./soc";
 export * from "./registration";
 export * from "./chef";
+export * from "./care";

@@ -35,6 +35,24 @@ describe("chefs (5434): Ineligible, with DETE's exception", () => {
   it("another ineligible code gets no exception line", () => expect(chef("1225").why).not.toContain("exception"));
 });
 
+describe("care workers (6145, on neither list): the General permit line", () => {
+  const care = (o: Partial<EligibilityInput> = {}, m: Partial<typeof MINIMUMS_V1> = { general: 36_605, generalLower: 32_691, generalLowerCodes: ["6145"] }, opts = {}) =>
+    checkEligibility({ ...base, occupationCode: "6145", annualPay: 33_000, relevantDegree: false, ...o }, { minimums: { ...MINIMUMS_V1, ...m }, occupationLists: lists }, { now: NOW, ...opts });
+  it("a carer at 33,000 is not a Critical Skills match, and the answer names the General permit at the lower minimum, never a bare 68,911 need", () => {
+    const r = care();
+    expect(r).toMatchObject({ qualifies: false, reason: "below_minimum" });
+    expect(r.why).not.toContain("so pay of €68,911 or more is needed");
+    for (const t of ["a Critical Skills permit needs pay of €68,911", "General Employment Permit", "€32,691", "39-hour week", "not a private household"]) expect(r.why).toContain(t);
+  });
+  it("with the higher route off, and with no General figures, the line stays without a figure", () => {
+    expect(care({}, undefined, { nonListRoute: false }).why).toContain("General Employment Permit with pay of €32,691");
+    const none = care({}, {});
+    expect(none.why).toContain("can get a General Employment Permit, when the employer is not a private household.");
+    expect(none.why).not.toContain("€32,691");
+  });
+  it("another code keeps its wording", () => expect(run({ occupationCode: "3545", annualPay: 50_000 }).why).toBe("This occupation is not on the Critical Skills list, so pay of €68,911 or more is needed."));
+});
+
 describe("checkEligibility outcomes", () => {
   const cases: [string, Partial<EligibilityInput>, boolean, EligibilityReason, number | null][] = [
     ["listed, degree, exactly at 40,904", { annualPay: 40_904 }, true, "listed_degree", 40_904],

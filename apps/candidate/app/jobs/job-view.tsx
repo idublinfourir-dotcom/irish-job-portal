@@ -8,8 +8,8 @@ import { A, Breadcrumb, CriticalSkillsBadge, Icon, Pill, SponsorBadge, type Icon
 import { companyPath, staticPath } from "../../lib/paths";
 import { TileCard, type CardJob } from "./card";
 import { DegreeBox } from "./degree-box";
-import { HSE_ENTRY, chefException, publicPayTier, type PublicPayCandidates } from "@portal/rules";
-import { criticalSkillsResult, generalResult, type DegreeChoice, type DegreeResult, type Pay } from "./degree";
+import { CARE_CODE, HSE_ENTRY, careRole, chefException, publicPayTier, type PublicPayCandidates } from "@portal/rules";
+import { criticalSkillsResult, generalMinimumOf, generalResult, type DegreeChoice, type DegreeResult, type Pay } from "./degree";
 import { JobActions, ReportJob, SaveButton } from "./client";
 import { ago, capFirst, contractText, euro, permitFeeLabel } from "./format";
 import { BySignIn, ForCandidate, GeneralPermitBadge, Hl, Join, Logo, wrap } from "./parts";
@@ -223,19 +223,37 @@ function Head({ job, now, result }: { job: JobPage; now: Date; result: DegreeRes
   );
 }
 
-/** The lines of a General chef job (CH1): the permit, the worker's years from the role in the title (only read, never shown raw), no fast food, the General minimum and the employer's own test. */
-export function generalChefNotes(job: Pick<JobPage, "title" | "badge" | "permitType" | "minimums">): [IconName, string][] {
-  const chef = job.badge === "general_permit_eligible" && job.permitType === "general" ? chefException(job.title) : null;
+/**
+ * The lines of a General job by its code (GENERAL_ROUTES in @portal/rules): the permit, what DETE asks of the worker, where the job may not be, the code's General
+ * minimum and the employer's own test. CH1 chefs: the years from the role in the title (only read, never shown raw), no fast food. CH2 care workers: the lower
+ * minimum on its week, the QQI Level 5 DETE expects by the renewal, no private household.
+ */
+export function generalNotes(job: Pick<JobPage, "title" | "badge" | "permitType" | "minimums" | "occupationCode">): [IconName, string][] {
+  if (job.badge !== "general_permit_eligible" || job.permitType !== "general") return [];
+  const m = job.minimums, test: [IconName, string] = ["info", "The employer must also meet the General permit's own conditions, including the labour market test."];
+  if (job.occupationCode === CARE_CODE && careRole(job.title)) {
+    const min = generalMinimumOf(m, CARE_CODE);
+    return [
+      ["file", "This is a General Employment Permit job."],
+      ...(min != null ? ([["euro", `The General permit minimum for care work is ${euro(min)} a year, on a ${m.standardWeekHours}-hour week.`]] as [IconName, string][]) : []),
+      ["degree", "To renew the permit after 2 years working in Ireland, DETE expects a relevant QQI Level 5 qualification."],
+      ["warning", "Not for work in a private household."],
+      test,
+    ];
+  }
+  const chef = chefException(job.title);
   if (!chef) return [];
-  const g = job.minimums.general;
+  const g = m.general;
   return [
     ["file", "This is a General Employment Permit job."],
     ["briefcase", `You need at least ${chef.years} years' experience as ${/^[aeiou]/.test(chef.role) ? "an" : "a"} ${chef.role}.`],
     ["warning", "Not for fast food outlets."],
     ...(g != null ? ([["euro", `The General permit minimum is ${euro(g)} a year.`]] as [IconName, string][]) : []),
-    ["info", "The employer must also meet the General permit's own conditions, including the labour market test."],
+    test,
   ];
 }
+/** CH1's name for `generalNotes`, kept for its tests. */
+export const generalChefNotes = generalNotes;
 
 /** The breadcrumb of the page, also its markup. */
 export const jobCrumbs = (job: { title: string; sector: string | null }) => [{ label: "Find a job", href: "/jobs" }, ...(job.sector ? [{ label: capFirst(job.sector), href: `/jobs?sector=${encodeURIComponent(job.sector)}` }] : []), { label: job.title }];
@@ -252,7 +270,7 @@ export function JobView({ job, now, path, similar }: JobViewProps) {
   const notes: [IconName, string][] = [
     ...(cs ? ([["calendar", `Critical Skills permit needs a job offer of at least ${years}.`]] as [IconName, string][]) : []),
     ...(cs ? ([["degree", `Needs a relevant degree${job.registration?.degreeNote ? ` (${job.registration.degreeNote})` : ""}${m.nonList !== null ? `, or a salary of ${euro(m.nonList)} or more` : ""}.`]] as [IconName, string][]) : []),
-    ...generalChefNotes(job),
+    ...generalNotes(job),
     ...(job.condition ? ([["briefcase", job.condition]] as [IconName, string][]) : []),
   ];
   const dark = cs;

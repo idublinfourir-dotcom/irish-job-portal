@@ -140,16 +140,16 @@ async function prepare(deps: Deps, run: BoardRun, advert: RawAdvert, allowed: Al
     },
   });
   // #305: a badge whose occupation code the lists in force do not allow is refused here, before the model is asked (the title rules say "on the list" in their own text).
-  // CH1: a General chef pass is on the Ineligible code by design; its own rule (assess.ts `generalChef`) already checked the code and the role.
+  // CH1, CH2: a General pass (a chef on the Ineligible code, a care worker on neither list) is off the list by design; its own rule (assess.ts `generalJob`) checked the code and the role.
   if (SHOWN.has(assessment.bucket) && assessment.permit !== "general" && !allowed(assessment.occupationCode, assessment.salaryLow))
     return { advert, assessment: { ...assessment, stage: "6 not on Critical Skills list", bucket: "rejected" }, m: box.last, hash };
   return { advert, assessment, m: box.last, hash };
 }
 
 /**
- * The AI second opinion (the gate's `applySecondOpinion`, one call a batch so a fault only costs its own batch). Every Critical Skills badge: CH1's General chef
- * passes are not asked (an exception to #298), because the model only picks a list entry and 5434 is Ineligible there; the pass rests on the title's role, the
- * stated pay, the fast-food words and the agency names, none of which the model checks. Returns the items in the same order, with a badge
+ * The AI second opinion (the gate's `applySecondOpinion`, one call a batch so a fault only costs its own batch). Every Critical Skills badge: CH1's and CH2's General
+ * passes are not asked (an exception to #298), because the model only picks a list entry and 5434 (Ineligible) and 6145 (on neither list) are not Critical Skills
+ * entries; the pass rests on the title's role, the stated pay, the fast-food or private household words and the agency names, none of which the model checks. Returns the items in the same order, with a badge
  * the model did not back taken away (the plan refuses it, #298). A badge that could not be checked (budget used up, model error, timeout, a reply of the wrong size)
  * is null, and one whose own answer cannot be used carries its failure (the plan defers it): neither is ever saved without the model's word, both come back next run.
  */
