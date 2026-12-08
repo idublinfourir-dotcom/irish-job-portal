@@ -13,7 +13,7 @@ const advert = (o: Partial<RawAdvert> = {}): RawAdvert => ({
 const asm = (o: Partial<Assessment> = {}): Assessment => ({
   stage: "PASS (salary stated)", bucket: "stated_pay", reason: null, agency: false, scamFlag: false, sponsorYes: false, occupationCode: "2134",
   occupationConfidence: "high", contract: "ok", contractReason: null, salaryLow: 60000.4, salaryHigh: 65000.6, salaryCheck: "pass", bigCompany: false,
-  irishVerdict: "irish", irishReason: null, publicPayTier: 0, sector: "IT", readsAdvert: true, ...o,
+  irishVerdict: "irish", irishReason: null, publicPayTier: 0, sector: "IT", readsAdvert: true, permit: "critical_skills", ...o,
 });
 const match = (o: Partial<MatchResult> = {}): MatchResult => ({
   match: { occupationCode: "2134", onCriticalSkillsList: "yes", confidence: "high" }, quote: null, modelId: "rules", failure: null, ...o,
@@ -108,7 +108,7 @@ describe("planAdvert, one test per step of design 3.7", () => {
     });
     expect(p.job).toEqual({
       title: "Platform Engineer", employerName: "Acme Widgets", county: "Dublin", sector: "IT", occupationCode: "2134", salaryLow: 60000, salaryHigh: 65001,
-      passRoute: "stated_pay", status: "live", ownPageUrl: "https://example.com/jobs/1",
+      passRoute: "stated_pay", permit: "critical_skills", status: "live", ownPageUrl: "https://example.com/jobs/1",
     });
     expect(p.text).toBe("Join our team. The salary is €60,000 a year.");
   });

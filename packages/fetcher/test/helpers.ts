@@ -25,7 +25,7 @@ export function plan(a: RawAdvert, kind: Kind, over: { employer?: string; salary
   return {
     action: "job", advert: row, text: a.description,
     job: { title: a.title, employerName, county: "Dublin", sector: "IT", occupationCode: "2134", salaryLow: over.salaryLow === undefined ? 50000 : over.salaryLow, salaryHigh: 60000,
-      passRoute: kind === "passed" ? "stated_pay" : null, status: kind === "passed" ? "live" : "in_review", ownPageUrl: a.url },
+      passRoute: kind === "passed" ? "stated_pay" : null, permit: "critical_skills", status: kind === "passed" ? "live" : "in_review", ownPageUrl: a.url },
   };
 }
 

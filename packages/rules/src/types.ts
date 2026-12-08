@@ -20,7 +20,12 @@ export type Stage =
   | `8 range crosses €${string} (no rule yet)` // classify.py:227
   | "8 no salary, not a big company" // classify.py:228
   | "PASS (salary stated)" // classify.py:229
-  | "PASS (big-company rule)"; // classify.py:229
+  | "PASS (big-company rule)" // classify.py:229
+  // CH1 (8 Dec 2026), not in the Python: a chef role DETE excepts from the Ineligible list, on the General Employment Permit (chain/assess.ts `generalChef`)
+  | `8 General permit: salary below €${string}`
+  | `8 General permit: range crosses €${string}`
+  | "8 General permit: no salary stated"
+  | "PASS (General permit chef, salary stated)";
 
 // run_day.py:107-123
 export type Bucket = "stated_pay" | "public_hse" | "public_s38" | "big_company" | "no_salary" | "queue" | "rejected";
@@ -73,4 +78,8 @@ export type Assessment = {
   sector: Sector;
   /** `reads_advert` (an int 0 or 1 in Python) */
   readsAdvert: boolean;
+  /** CH1, not in the Python: the permit a pass is for. "general" only on the General chef route; every other advert "critical_skills". */
+  permit: Permit;
 };
+
+export type Permit = "critical_skills" | "general";

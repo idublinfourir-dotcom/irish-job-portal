@@ -68,6 +68,7 @@ describe("input limits", () => {
       publicPayTier: 0,
       sector: "other",
       readsAdvert: false,
+      permit: "critical_skills",
     });
   });
 
