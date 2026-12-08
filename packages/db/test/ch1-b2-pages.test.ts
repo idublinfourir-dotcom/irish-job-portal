@@ -1,6 +1,6 @@
 // CH1 B2 candidate side: a live General chef job (badge general_permit_eligible, permit_type general) on the real test database as app_candidate, through the real
 // page functions and the real data layer: its job page, the search list and the occupation page of chefs (5434). Only Next's request context is stood in. No network. Fake data only.
-// NEEDS migration 0084 (the other CH1 branch, step16/ch1-b2-a): until it lands, job_badge_check refuses this badge and the beforeAll insert fails. It passes once 0084 is merged.
+// Needs migration 0084 (the General badge in job_badge_check), on main since PR #128. CH2: a care job and an HGV driver job on the same badge.
 import pg from "pg";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ type Sp = Record<string, string | string[] | undefined>;
 type PageFn = (p: { params?: Promise<Record<string, string>>; searchParams?: Promise<Sp> }) => Promise<Element>;
 let db: TestDb, su: pg.Pool;
 let JobP: PageFn, Search: PageFn, Occ: PageFn;
-let seg: string;
+let seg: string, careSeg: string, tradeSeg: string;
 
 const render = async (page: PageFn, p: { params?: Record<string, string>; searchParams?: Sp }) => {
   state.headers = new Headers({ "x-vercel-forwarded-for": "203.0.113.77" });
@@ -36,13 +36,16 @@ beforeAll(async () => {
   const paths = await import("../../../apps/candidate/lib/paths");
   const org = (await su.query("insert into organisation(slug, display_name, kind, status) values ('ch1-org', 'Ch1 Hotel', 'employer', 'verified') returning id")).rows[0];
   const src = (await su.query("insert into job_source(kind, board) values ('portal', 'ch1-board') returning id")).rows[0].id;
-  const add = async (title: string, badge: string, permit: string) => (await su.query(
+  const add = async (title: string, badge: string, permit: string, code = "5434") => (await su.query(
     `insert into job(organisation_id, source, job_source_id, title, employer_name, county, sector, occupation_code, permit_type, badge, salary_low, salary_high, quota_full, status, closes_at, own_page_url, search_vector)
-     values ($1, 'admin_manual', $2, $3, 'Ch1 Hotel', 'Cork', 'hospitality', '5434', $4, $5, 40000, 40000, false, 'live', now() + interval '20 days', 'https://example.test/apply', to_tsvector('english','chef')) returning id::text`,
-    [org.id, src, title, permit, badge])).rows[0].id as string;
+     values ($1, 'admin_manual', $2, $3, 'Ch1 Hotel', 'Cork', 'hospitality', $6, $4, $5, 40000, 40000, false, 'live', now() + interval '20 days', 'https://example.test/apply', to_tsvector('english','chef')) returning id::text`,
+    [org.id, src, title, permit, badge, code])).rows[0].id as string;
   const id = await add("Head Chef", "general_permit_eligible", "general");
   seg = paths.jobPath({ id, title: "Head Chef", county: "Cork" }).slice("/jobs/".length);
   await add("Sous Chef <script>alert(1)</script>", "general_permit_eligible", "general");
+  // CH2: a care worker (6145) and an HGV driver (8211) on the same General badge
+  careSeg = paths.jobPath({ id: await add("Health Care Assistant", "general_permit_eligible", "general", "6145"), title: "Health Care Assistant", county: "Cork" }).slice("/jobs/".length);
+  tradeSeg = paths.jobPath({ id: await add("HGV Driver", "general_permit_eligible", "general", "8211"), title: "HGV Driver", county: "Cork" }).slice("/jobs/".length);
 });
 afterAll(async () => {
   const { getPool } = await import("../src");
@@ -67,5 +70,18 @@ describe("a General chef job on the candidate site", () => {
     const h = await render(Occ, { params: { slug: occupationSlug("5434")! } });
     expect(h).toContain("On the Ineligible list, with an exception");
     expect(h).toContain("General permit eligible");
+  });
+});
+
+describe("General care and trade jobs on the candidate site (CH2)", () => {
+  it("a care job page gives the care conditions and no chef or Critical Skills line", async () => {
+    const h = await render(JobP, { params: { job: careSeg } });
+    for (const t of ["General permit eligible", "QQI Level 5", "Not for work in a private household.", "labour market test"]) expect(h).toContain(t);
+    for (const t of ["Critical Skills eligible", "Critical Skills permit needs", "Not for fast food outlets", "driving licence"]) expect(h).not.toContain(t);
+  });
+  it("an HGV driver job page gives the licence DETE requires and no care or chef line", async () => {
+    const h = await render(JobP, { params: { job: tradeSeg } });
+    for (const t of ["General permit eligible", "You need a category C+E or C1E driving licence.", "labour market test"]) expect(h).toContain(t);
+    for (const t of ["Critical Skills eligible", "Critical Skills permit needs", "private household", "Not for fast food outlets"]) expect(h).not.toContain(t);
   });
 });
