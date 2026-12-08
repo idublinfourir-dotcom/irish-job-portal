@@ -1,5 +1,5 @@
 // New rules (A, B, C of brief R1) through the real chain: the real rules matcher and the real `assess`. Made-up adverts only.
-import { assess, CHAIN_RULES_V1, type AdvertInput } from "@portal/rules";
+import { assess, CHAIN_RULES_V1, generalException, type AdvertInput } from "@portal/rules";
 import { describe, expect, it } from "vitest";
 import { rulesMatcher } from "./index";
 
@@ -52,5 +52,23 @@ describe("C: yearly pay written with a slash is read", () => {
   it("a revenue figure is still not pay", async () => {
     const a = await run({ salaryBox: "", description: "Our turnover is €2bn/year. Permanent role." });
     expect(a).toMatchObject({ salaryCheck: "not stated", stage: "8 no salary, not a big company" });
+  });
+});
+
+// CH2 (8 December 2026): every title a trade rule codes is one the exception test in @portal/rules names, and the reverse, so the route table
+// built on both cannot disagree about a job. Made-up titles; licence words stand in for the advert text.
+describe("CH2: the trade title rules and generalException agree", () => {
+  const LICENCE = "C+E licence. Category D licence.";
+  it.each([
+    "HGV Driver", "Artic Truck Driver", "Heavy Goods Vehicle (HGV) Drivers", "Lorry Driver", "Bus Driver - Nenagh", "Bus & Coach Drivers", "Dairy Farm Assistant", "Pig Farm Assistants", "Meat Processing Operative",
+    "Meat Deboner", "Seafood Operative", "Steel Fixer", "Curtain Waller", "Fencing Erector", "Plastic Lining Technician", "Fish Filleter", "Horticulture Worker", "Concrete Pump Operator", "CNC Operator", "Computer Numerical Control Operatives",
+  ])("%s", async (title) => {
+    const { occupationCode, onCriticalSkillsList } = await rulesMatcher(title, "");
+    expect(onCriticalSkillsList).toBe("no");
+    expect(generalException(occupationCode, title, LICENCE), `${title} coded ${occupationCode}`).not.toBeNull();
+  });
+  it.each(["HGV Mechanic", "Delivery Driver", "Concrete Pump Operative", "Fencing Operative", "CNC Machinist", "Butcher"])("%s is not an exception", async (title) => {
+    const { occupationCode } = await rulesMatcher(title, "");
+    expect(generalException(occupationCode, title, LICENCE)).toBeNull();
   });
 });
