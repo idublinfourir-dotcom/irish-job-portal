@@ -31,11 +31,14 @@ describe("a General trade job page", () => {
     expect(resultOf(trade("Seafood Operative", "8111", { salaryLow: 33000, salaryHigh: 33000 }), "none")).toMatchObject({ minimum: 36605, standing: "below" });
   });
   it("only a fetched General job reads the title; chef, care and employer General jobs keep their code's minimum", () => {
-    expect(generalMinimumOf(M, "8111", "Meat Processor Operative")).toBe(32691);
+    expect(generalMinimumOf(M, "8111", "lower")).toBe(32691);
+    expect(generalMinimumOf(M, "8111", "standard")).toBe(36605);
     expect(generalMinimumOf(M, "8111")).toBe(36605);
-    expect(generalMinimumOf(M, "6145", "Healthcare Assistant")).toBe(32691);
-    expect(generalMinimumOf(M, "5434", "Head Chef")).toBe(36605);
-    expect(generalMinimumOf({ ...M, general: null }, "9119", "Horticulture Worker")).toBeNull();
+    expect(generalMinimumOf(M, "6145")).toBe(32691);
+    expect(generalMinimumOf(M, "5434")).toBe(36605);
+    expect(generalMinimumOf({ ...M, general: null }, "9119", "lower")).toBeNull();
+    expect(resultOf(trade("Head Chef", "5434", { salaryLow: 33000, salaryHigh: 33000 }), "none")).toMatchObject({ minimum: 36605 });
+    expect(resultOf(trade("Healthcare Assistant", "6145", { salaryLow: 33000, salaryHigh: 33000 }), "none")).toMatchObject({ minimum: 32691 });
     expect(resultOf(trade("Meat Processor Operative", "8111", { badge: "sponsor_confirmed", salaryLow: 33000, salaryHigh: 33000 }), "none")).toMatchObject({ minimum: 36605 });
   });
   it("the notes need the General badge, the General permit and a title in the exception", () => {

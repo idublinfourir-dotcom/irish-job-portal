@@ -50,8 +50,11 @@ const HSE_ONLY: PublicPayCandidates = new Map([[HSE_ENTRY, 1]]);
 const payOf = (job: JobPage): Pay => ({ passRoute: job.passRoute, salaryLow: job.salaryLow, salaryHigh: job.salaryHigh, hse: publicPayTier(job.employerName, HSE_ONLY) === 1 });
 export function resultOf(job: JobPage, degree: DegreeChoice): DegreeResult | null {
   const pay = payOf(job);
-  return job.permitType === "critical_skills" ? criticalSkillsResult(degree, job.minimums, pay) : generalResult(job.minimums, job.occupationCode, pay, job.badge === "general_permit_eligible" ? job.title : undefined);
+  return job.permitType === "critical_skills" ? criticalSkillsResult(degree, job.minimums, pay) : generalResult(job.minimums, job.occupationCode, pay, tradeRate(job));
 }
+/** CH2: a fetched General trade job's rate, from its title (generalException); undefined for every other job, which keeps its code's minimum. */
+const tradeRate = (job: Pick<JobPage, "badge" | "occupationCode" | "title">) =>
+  job.badge === "general_permit_eligible" && job.occupationCode ? generalException(job.occupationCode, job.title, null)?.minimum : undefined;
 
 /** The pay in the states of frame C08: stated, big company (not stated), public pay scale, a range that crosses the minimum. */
 export function PayCard({ job, result }: { job: JobPage; result: DegreeResult | null }) {
@@ -244,7 +247,7 @@ export function generalNotes(job: Pick<JobPage, "title" | "badge" | "permitType"
   }
   const trade = job.occupationCode ? generalException(job.occupationCode, job.title, null) : null;
   if (trade) {
-    const min = generalMinimumOf(m, job.occupationCode, job.title);
+    const min = generalMinimumOf(m, job.occupationCode, trade.minimum);
     return [
       ["file", "This is a General Employment Permit job."],
       ["briefcase", `DETE's Ineligible list makes an exception for this job: ${trade.label}.`],

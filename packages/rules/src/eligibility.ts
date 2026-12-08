@@ -39,14 +39,15 @@ export const careLine = (m: Pick<Minimums, "general" | "generalLower" | "general
 };
 /**
  * CH2: the trades DETE excepts from its Ineligible list have a General route (general-exceptions.ts), so "Ineligible" alone would contradict a General trade job.
- * DETE's own exception words (packages/fetcher/data/occupation-lists.json), the drivers' licence sentence cut after "equivalent category"; every CNC code but 8111 reads the default.
+ * DETE's own exception words (packages/fetcher/data/occupation-lists.json), joined into one sentence, the drivers' licence cut after "equivalent category";
+ * every CNC code but 8111 reads the default.
  */
 const TRADE_WORDS: Record<string, string> = {
   "8211": "heavy goods vehicle drivers who have a category CE or C1E driving licence, or an equivalent category",
   "8213": "bus and coach drivers who have a category D, DE, D1 or D1E driving licence, or an equivalent category",
-  "9111": "dairy farm assistants, and of pig farm assistants",
-  "8111": "Computer Numerical Control Operative, Meat processor operative, Seafood Operative",
-  "5319": "Plastic Lining Technicians, Steel Fixers, Fencing Operators / Erectors, Curtain Wallers",
+  "9111": "dairy farm assistants and pig farm assistants",
+  "8111": "Computer Numerical Control Operative, Meat processor operative and Seafood Operative",
+  "5319": "Plastic Lining Technicians, Steel Fixers, Fencing Operators / Erectors and Curtain Wallers",
   "5433": "fish filleter",
   "9119": "horticulture worker",
   "8229": "Concrete Pump Operator",
@@ -55,7 +56,7 @@ export const tradeExceptionLine = (code: string, m: Pick<Minimums, "general" | "
   if (!GENERAL_EXCEPTION_CODES.includes(code)) return null;
   const g = m.general == null ? null : eur(m.general), l = m.general == null || m.generalLower == null ? null : eur(m.generalLower);
   const min = code === "9119" ? (l ? ` (minimum ${l} a year)` : "") : g ? ` (minimum ${g} a year${code === "8111" && l ? `, ${l} for a meat processor operative` : ""})` : "";
-  return `DETE's entry names an exception ("with the exception of ${TRADE_WORDS[code] ?? "Computer Numerical Control Operative"}"): a job in it can get a General Employment Permit${min}.`;
+  return `DETE's entry makes an exception for ${TRADE_WORDS[code] ?? "Computer Numerical Control Operative"}: a job in that exception can get a General Employment Permit${min}.`;
 };
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 

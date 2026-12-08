@@ -41,11 +41,11 @@ describe("the trades DETE excepts (CH2): Ineligible, with DETE's exception and t
   const trade = (code: string, m: Partial<typeof MINIMUMS_V1> = G) =>
     checkEligibility({ ...base, occupationCode: code, annualPay: 40_000 }, { minimums: { ...MINIMUMS_V1, ...m }, occupationLists: withTrades }, { now: NOW }).why;
   it("an HGV driver or a dairy farm assistant is told Ineligible for Critical Skills and the exception's General route, in DETE's words", () => {
-    for (const t of ["Ineligible list", "with the exception of heavy goods vehicle drivers who have a category CE or C1E driving licence", "General Employment Permit", "(minimum €36,605 a year)"])
+    for (const t of ["Ineligible list", "makes an exception for heavy goods vehicle drivers who have a category CE or C1E driving licence", "General Employment Permit", "(minimum €36,605 a year)"])
       expect(trade("8211")).toContain(t);
     expect(trade("8213")).toContain("category D, DE, D1 or D1E driving licence");
-    expect(trade("9111")).toContain("dairy farm assistants, and of pig farm assistants");
-    expect(trade("8125")).toContain("with the exception of Computer Numerical Control Operative\"");
+    expect(trade("9111")).toContain("dairy farm assistants and pig farm assistants");
+    expect(trade("8125")).toContain("exception for Computer Numerical Control Operative:");
     expect(trade("5319")).toContain("Steel Fixers");
   });
   it("the minimum: lower for horticulture, both for 8111, none without the General figures; no dashes", () => {

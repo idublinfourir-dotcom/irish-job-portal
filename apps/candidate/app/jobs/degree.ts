@@ -1,4 +1,3 @@
-import { generalException } from "@portal/rules";
 // What the degree box says (C08): pure, from the minimums the job read carries (B6), so a click needs no request. Every figure is read, never typed.
 export type DegreeChoice = "relevant" | "last_12_months" | "none";
 /** The three answers; the length of "recent" is the rules' graduateMonths, read, so it is never typed here. */
@@ -42,17 +41,16 @@ export function criticalSkillsResult(choice: DegreeChoice, m: Minimums, pay: Pay
   return minimum === null ? { kind: "route_closed" } : against(pay, minimum);
 }
 /**
- * The General minimum of a code: the lower one for a code at the lower rate, else the standard one (null until the rules carry General figures). With `title`
- * (a fetched General trade job, CH2) the trade's own rate from the title: the lower one for a meat processor operative or horticulture worker, never by code.
+ * The General minimum of a code: the lower one for a code at the lower rate, else the standard one (null until the rules carry General figures). With `tradeRate`
+ * (a fetched General trade job, CH2: `generalException(...).minimum`, read on the server so this file stays free of the rules) the trade's own rate, never by code.
  */
-export const generalMinimumOf = (m: Minimums, code: string | null, title?: string) => {
-  const trade = code !== null && title ? generalException(code, title, null) : null;
-  if (trade) return m.general === null ? null : trade.minimum === "lower" ? m.generalLower : m.general;
+export const generalMinimumOf = (m: Minimums, code: string | null, tradeRate?: "standard" | "lower") => {
+  if (tradeRate) return m.general === null ? null : tradeRate === "lower" ? m.generalLower : m.general;
   return code !== null && m.generalLowerCodes?.includes(code) && m.generalLower !== null ? m.generalLower : m.general;
 };
-/** A General permit job: one minimum (or the lower one for its code, or its trade's title), no degree question. null until the rules carry General figures. */
-export function generalResult(m: Minimums, code: string | null, pay: Pay, title?: string): DegreeResult | null {
+/** A General permit job: one minimum (or the lower one for its code, or its trade's rate), no degree question. null until the rules carry General figures. */
+export function generalResult(m: Minimums, code: string | null, pay: Pay, tradeRate?: "standard" | "lower"): DegreeResult | null {
   if (pay.passRoute === "public_pay") return { kind: "public_pay" };
-  const minimum = generalMinimumOf(m, code, title);
+  const minimum = generalMinimumOf(m, code, tradeRate);
   return minimum === null ? null : against(pay, minimum);
 }
