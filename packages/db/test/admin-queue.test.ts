@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { CHAIN_RULES_V1, cleanEmployerName, HSE_ENTRY } from "@portal/rules";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { approve, claim, getItem, listQueue, QueueRefused, reject, release, type RulesData } from "../src/admin-queue";
+import { approve, claim, dryRunApprove, getItem, listQueue, QueueRefused, reject, release, type RulesData } from "../src/admin-queue";
 import { getJob, PAGE_SIZE } from "../src/search";
 import { createTestDb, race, type Role, type TestDb } from "./db";
 import { fixtures } from "./fixtures";
@@ -332,6 +332,22 @@ describe("approve", () => {
     expect(await refusal(approve(admin(), c.staff, c.item, { occupationCode: "2134", contractConfirmed: true }, RULES))).toBe("job_not_in_review");
     const d = await claimed({ text: null });
     expect(await refusal(approve(admin(), d.staff, d.item, { occupationCode: "2134", contractConfirmed: true }, RULES))).toBe("no_advert_text");
+  });
+});
+
+describe("approve: a chef role DETE excepts, on the General permit (CH1)", () => {
+  const GENERAL = { ...RULES, chain: { ...RULES.chain, minimums: { ...RULES.chain.minimums, general: 36605, generalLower: 32691, generalLowerCodes: ["6145"], generalQuotaFullCodes: [] } } };
+  const chef = { title: "Head Chef", text: "Our hotel kitchen in Galway. The salary is €40,000 a year." };
+  it("the dry run and the approval give the General badge and permit, which the job then carries", async () => {
+    const c = await claimed(chef);
+    expect(await dryRunApprove(admin(), c.staff, c.item, { occupationCode: "5434" }, GENERAL)).toMatchObject({ wouldPublish: true, badge: "general_permit_eligible", stage: "PASS (General permit chef, salary stated)" });
+    expect(await approve(admin(), c.staff, c.item, { occupationCode: "5434" }, GENERAL)).toEqual({ jobId: c.job, passRoute: "stated_pay" });
+    expect((await su("select status, badge, permit_type, pass_route from job where id = $1", [c.job])).rows[0]).toEqual({ status: "live", badge: "general_permit_eligible", permit_type: "general", pass_route: "stated_pay" });
+    expect((await audits(c.job))[0].changed_columns).toContain("permit_type");
+  });
+  it("with no General minimum in force the chef stays refused at stage 6", async () => {
+    const c = await claimed(chef);
+    expect(await refusal(approve(admin(), c.staff, c.item, { occupationCode: "5434" }, RULES))).toBe("rules_failed: 6 not on Critical Skills list");
   });
 });
 

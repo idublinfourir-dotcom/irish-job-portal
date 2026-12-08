@@ -77,7 +77,9 @@ describe("the jobsireland kind on the real database", () => {
 // The hand plan says Dublin; an advert placed in Cork keeps Cork, one placed "Ireland" has no county, so a test can vary only the county.
 const countyPlan = (a: RawAdvert) => {
   const p = plan(a, "passed");
-  return p.action === "job" ? { ...p, job: { ...p.job, county: a.location.startsWith("Cork") ? "Cork" : a.location === "Ireland" ? null : "Dublin" } } : p;
+  // CH1: a chef title is planned as a General chef pass
+  const general = /chef/i.test(a.title) ? { permit: "general" as const, occupationCode: "5434" } : {};
+  return p.action === "job" ? { ...p, job: { ...p.job, ...general, county: a.location.startsWith("Cork") ? "Cork" : a.location === "Ireland" ? null : "Dublin" } } : p;
 };
 
 describe("the cross-source duplicate rule (0065)", () => {
@@ -203,6 +205,20 @@ describe("the cross-source duplicate rule (0065)", () => {
     b.drop("sitemap", "1");
     await b.fetch("sitemap");
     expect(await b.job("jobsireland", "1")).toMatchObject({ status: "closed", hidden_reason: null });
+  });
+  it("a General chef JobsIreland job (CH1) comes back live with its General badge when its twin closes (0084)", async () => {
+    const a = world();
+    a.put("sitemap", "1", "Head Chef");
+    a.put("jobsireland", "1", "Head Chef");
+    await a.fetch("sitemap");
+    await a.fetch("jobsireland");
+    expect((await a.job("jobsireland", "1")).status).toBe("hidden");
+    a.drop("sitemap", "1");
+    a.put("sitemap", "2", "Other Role");
+    await a.fetch("sitemap");
+    const back = await a.job("jobsireland", "1");
+    expect(back).toMatchObject({ status: "live", hidden_reason: null, twin: null });
+    expect((await su("select badge, permit_type from job where id = $1", [back.id]))[0]).toEqual({ badge: "general_permit_eligible", permit_type: "general" });
   });
   it("a staff job taking over the holder keeps the JobsIreland job hidden under it; staff hiding the holder brings it back", async () => {
     const a = world();

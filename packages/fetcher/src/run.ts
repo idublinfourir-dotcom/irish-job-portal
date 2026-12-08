@@ -87,7 +87,7 @@ async function runBoard(deps: Deps, task: BoardTask, plan: typeof planAdvert, bu
       report.unsaved.push(advert.id);
     }
   }
-  // Step 2: the model checks every badge, a batch at a time. A badge it could not check is not saved now (null).
+  // Step 2: the model checks every Critical Skills badge, a batch at a time. A badge it could not check is not saved now (null).
   const decided = await secondOpinion(deps, budget, items, `${task.kind}/${task.board}`);
   // Step 3: write.
   for (const [i, item] of decided.entries()) {
@@ -139,21 +139,24 @@ async function prepare(deps: Deps, run: BoardRun, advert: RawAdvert, allowed: Al
       return box.last.match;
     },
   });
-  // #305: a badge whose occupation code the lists in force do not allow is refused here, before the model is asked (the title rules say "on the list" in their own text)
-  if (SHOWN.has(assessment.bucket) && !allowed(assessment.occupationCode, assessment.salaryLow))
+  // #305: a badge whose occupation code the lists in force do not allow is refused here, before the model is asked (the title rules say "on the list" in their own text).
+  // CH1: a General chef pass is on the Ineligible code by design; its own rule (assess.ts `generalChef`) already checked the code and the role.
+  if (SHOWN.has(assessment.bucket) && assessment.permit !== "general" && !allowed(assessment.occupationCode, assessment.salaryLow))
     return { advert, assessment: { ...assessment, stage: "6 not on Critical Skills list", bucket: "rejected" }, m: box.last, hash };
   return { advert, assessment, m: box.last, hash };
 }
 
 /**
- * The AI second opinion (the gate's `applySecondOpinion`, one call a batch so a fault only costs its own batch). Returns the items in the same order, with a badge
+ * The AI second opinion (the gate's `applySecondOpinion`, one call a batch so a fault only costs its own batch). Every Critical Skills badge: CH1's General chef
+ * passes are not asked (an exception to #298), because the model only picks a list entry and 5434 is Ineligible there; the pass rests on the title's role, the
+ * stated pay, the fast-food words and the agency names, none of which the model checks. Returns the items in the same order, with a badge
  * the model did not back taken away (the plan refuses it, #298). A badge that could not be checked (budget used up, model error, timeout, a reply of the wrong size)
  * is null, and one whose own answer cannot be used carries its failure (the plan defers it): neither is ever saved without the model's word, both come back next run.
  */
 async function secondOpinion(deps: Deps, budget: { left: number }, items: Item[], where: string): Promise<(Item | null)[]> {
   const size = deps.batchSize ?? 10;
   const out: (Item | null)[] = [...items];
-  const badges = items.flatMap((it, i) => (SHOWN.has(it.assessment.bucket) ? [i] : []));
+  const badges = items.flatMap((it, i) => (SHOWN.has(it.assessment.bucket) && it.assessment.permit !== "general" ? [i] : []));
   let skipped = 0;
   for (let at = 0; at < badges.length; at += size) {
     const chunk = badges.slice(at, at + size);

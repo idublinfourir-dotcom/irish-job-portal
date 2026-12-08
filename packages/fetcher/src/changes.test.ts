@@ -85,7 +85,7 @@ describe("changeOf (the table of 3.8)", () => {
   const reject: Plan = { action: "reject", advert: { ...row, result: "rejected" } };
   const job = (status: "live" | "in_review"): Plan => ({
     action: "job", text: "t", advert: { ...row, result: status === "live" ? "passed" : "queued" },
-    job: { title: "t", employerName: "e", county: null, sector: "IT", occupationCode: null, salaryLow: null, salaryHigh: null, passRoute: null, status, ownPageUrl: "u" },
+    job: { title: "t", employerName: "e", county: null, sector: "IT", occupationCode: null, salaryLow: null, salaryHigh: null, passRoute: null, permit: "critical_skills", status, ownPageUrl: "u" },
   });
   const noDefer = (p: Plan) => p as Exclude<Plan, { action: "defer" }>;
   const noJob = known({ jobId: null, status: null });

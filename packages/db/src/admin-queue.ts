@@ -2,7 +2,7 @@
 // Every action takes the acting staff member's id (#167): it must be an active staff_user holding the
 // fetched_job_reviewer role (#193), and it is set as app.staff_user_id for the transaction, as the database's guards expect. Every statement is a constant with parameters. Only the claimer decides, under row locks.
 import type pg from "pg";
-import { assess, PASS_ROUTE, type Assessment, type ChainData, type StaffInput } from "@portal/rules";
+import { assess, PASS_ROUTE, PERMIT_BADGE, type Assessment, type ChainData, type StaffInput } from "@portal/rules";
 import { isTime, PAGE_SIZE, validId } from "./search";
 
 type Db = Pick<pg.Pool, "query" | "connect">;
@@ -193,14 +193,14 @@ export async function release(db: Db, staffUserId: string, itemId: string | numb
 // LOOK is the same read without the lock (the dry run, B63).
 export const LOOK =
   "select r.status, r.claimed_by_staff_user_id, j.id as job_id, j.fetched_advert_id, j.status as job_status, j.title, j.employer_name, j.county, " +
-  "j.occupation_code, j.sector, j.salary_low, j.salary_high, j.badge, j.pass_route, j.pay_grade, j.quota_full, s.kind as source, t.advert_text " +
+  "j.occupation_code, j.sector, j.salary_low, j.salary_high, j.badge, j.pass_route, j.pay_grade, j.quota_full, j.permit_type, s.kind as source, t.advert_text " +
   "from review_item r join job j on j.id = r.job_id join job_source s on s.id = j.job_source_id left join job_text t on t.job_id = j.id " +
   "where r.id = $1::bigint and r.queue = 'fetched_job'";
 export const LOCK = `${LOOK} for update of r, j`;
 type Locked = {
   status: string; claimed_by_staff_user_id: string | null; job_id: string; fetched_advert_id: string | null; job_status: string; title: string; employer_name: string;
   county: string | null; occupation_code: string | null; sector: string; salary_low: number | null; salary_high: number | null; badge: string | null;
-  pass_route: string | null; pay_grade: string | null; quota_full: boolean; source: string; advert_text: string | null;
+  pass_route: string | null; pay_grade: string | null; quota_full: boolean; permit_type: string; source: string; advert_text: string | null;
 };
 
 async function lockForDecision(c: pg.PoolClient, id: string, staffUserId: string): Promise<Locked> {
@@ -215,7 +215,7 @@ async function lockForDecision(c: pg.PoolClient, id: string, staffUserId: string
 // One statement for the job, the advert row, the item and its audit row. $1 job, $2 item, $3 staff, $4 job columns (jsonb), $5 advert result,
 // $6 outcome, $7 action, $8 reason code, $9 changed columns, $10 before, $11 after. The job keeps the guard rails of the update: still in_review.
 export const DECIDE =
-  "with j as (update job set status = $4::jsonb->>'status', badge = $4::jsonb->>'badge', pass_route = $4::jsonb->>'pass_route', " +
+  "with j as (update job set status = $4::jsonb->>'status', badge = $4::jsonb->>'badge', permit_type = $4::jsonb->>'permit_type', pass_route = $4::jsonb->>'pass_route', " +
   "occupation_code = $4::jsonb->>'occupation_code', sector = $4::jsonb->>'sector', salary_low = ($4::jsonb->>'salary_low')::int, " +
   "salary_high = ($4::jsonb->>'salary_high')::int, close_reason = $4::jsonb->>'close_reason', " +
   "closed_at = case when $4::jsonb->>'status' = 'closed' then now() end, " +
@@ -228,13 +228,13 @@ export const DECIDE =
   "select 'admin_action', $3, $7, 'job', $1::text, $9::text[], $10::jsonb, $11::jsonb, $8, 'panel' from r returning id";
 
 type JobCols = {
-  status: string; badge: string | null; pass_route: string | null; occupation_code: string | null; sector: string; salary_low: number | null;
+  status: string; badge: string | null; permit_type: string; pass_route: string | null; occupation_code: string | null; sector: string; salary_low: number | null;
   salary_high: number | null; close_reason: string | null;
 };
 
 async function decide(c: pg.PoolClient, id: string, staffUserId: string, r: Locked, after: JobCols, result: string, outcome: string, action: string, reason: string) {
   const before: JobCols = {
-    status: r.job_status, badge: r.badge, pass_route: r.pass_route, occupation_code: r.occupation_code, sector: r.sector, salary_low: r.salary_low,
+    status: r.job_status, badge: r.badge, permit_type: r.permit_type, pass_route: r.pass_route, occupation_code: r.occupation_code, sector: r.sector, salary_low: r.salary_low,
     salary_high: r.salary_high, close_reason: null,
   };
   const changed = (Object.keys(after) as (keyof JobCols)[]).filter((k) => after[k] !== before[k]);
@@ -314,7 +314,7 @@ export async function approve(db: Db, staffUserId: string, itemId: string | numb
     if (!route) throw new QueueRefused("rules_failed", stage);
     // planAdvert's `euros`: the reader keeps 15,000 to 400,000 and staff pay is checked above, so every amount fits the integer column.
     const after: JobCols = {
-      status: "live", badge: "critical_skills_eligible", pass_route: route, occupation_code: input.occupationCode, sector: a.sector,
+      status: "live", badge: PERMIT_BADGE[a.permit], permit_type: a.permit, pass_route: route, occupation_code: input.occupationCode, sector: a.sector,
       salary_low: a.salaryLow === null ? null : Math.round(a.salaryLow), salary_high: a.salaryHigh === null ? null : Math.round(a.salaryHigh), close_reason: null,
     };
     await decide(c, id, staffUserId, r, after, "passed", "approved", "fetched_job.approve", "approved");
@@ -327,7 +327,7 @@ export type DryCheck = { check: string; result: "pass" | "fail" | "unsure" | "no
 export type DryRun = {
   itemId: string; jobId: string;
   /** What Approve would do with this input: publish with the badge below, or refuse with `failedStage`. */
-  wouldPublish: boolean; passRoute: string | null; failedStage: string | null; badge: "critical_skills_eligible" | null;
+  wouldPublish: boolean; passRoute: string | null; failedStage: string | null; badge: (typeof PERMIT_BADGE)[Assessment["permit"]] | null;
   occupationCode: string; salaryLow: number | null; salaryHigh: number | null;
   /** The pay grade the job already has (null when none), and whether its occupation's General quota is full (always false for a Critical Skills job). */
   payGrade: string | null; quotaFull: boolean;
@@ -369,7 +369,7 @@ export async function dryRunApprove(db: Pick<pg.Pool, "query">, staffUserId: str
   if (r.advert_text === null) throw new QueueRefused("no_advert_text");
   const { a, route, stage } = await reassess(r, input.occupationCode, onList, staff, data.chain);
   return {
-    itemId: key, jobId: r.job_id, wouldPublish: route !== null, passRoute: route, failedStage: route ? null : stage, badge: route ? "critical_skills_eligible" : null,
+    itemId: key, jobId: r.job_id, wouldPublish: route !== null, passRoute: route, failedStage: route ? null : stage, badge: route ? PERMIT_BADGE[a.permit] : null,
     occupationCode: input.occupationCode, salaryLow: a.salaryLow === null ? null : Math.round(a.salaryLow), salaryHigh: a.salaryHigh === null ? null : Math.round(a.salaryHigh),
     payGrade: r.pay_grade, quotaFull: r.quota_full, stage, checks: stageChecks(a, stage),
   };
@@ -384,7 +384,7 @@ export async function reject(db: Db, staffUserId: string, itemId: string | numbe
   await acting(db, staffUserId, itemId, async (c, id) => {
     const r = await lockForDecision(c, id, staffUserId);
     const after: JobCols = {
-      status: "closed", badge: r.badge, pass_route: r.pass_route, occupation_code: r.occupation_code, sector: r.sector, salary_low: r.salary_low,
+      status: "closed", badge: r.badge, permit_type: r.permit_type, pass_route: r.pass_route, occupation_code: r.occupation_code, sector: r.sector, salary_low: r.salary_low,
       salary_high: r.salary_high, close_reason: "removed",
     };
     await decide(c, id, staffUserId, r, after, "rejected", "rejected", "fetched_job.reject", reason);
