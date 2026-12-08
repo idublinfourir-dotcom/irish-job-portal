@@ -1,5 +1,5 @@
 // Integration: the job list filters (S1, S2, #247, src/search.ts) on the real test database, run as app_candidate: each filter alone and
-// combined, keyword on title, employer and advert words, hidden jobs, paging under a filter, the count, cursors, the alert run agreeing with
+// combined, keyword on occupation, title and employer words with the advert as a fallback (SR1), hidden jobs, paging under a filter, the count, cursors, the alert run agreeing with
 // search, sectorCounts, and hostile keyword text. Fake data only. Every test starts with no live jobs (the ones before are closed).
 import net from "node:net";
 import { SOC2010_CODES } from "@portal/rules";
@@ -120,26 +120,75 @@ describe("each filter alone and combined", () => {
 });
 
 describe("keyword", () => {
-  it("matches title, employer name and advert words, with stemming; stop words alone are no filter", async () => {
+  // SR1 (8 Dec 2026, the engineer chose C): the occupation the keyword names, or its words in the title or employer name; the advert only as a fallback.
+  const q = async (text: string, extra: SearchFilters = {}) => sorted((await walk("newest", { q: text, ...extra })).ids);
+  const byAdvert = async (text: string) => (await listJobs(candidate(), { filters: { q: text } })).byAdvert;
+
+  it("an occupation word finds that occupation's jobs and title matches, never an advert that only mentions a longer word", async () => {
+    const physician = await job({ title: "Consultant Physician in Geriatric Medicine", occ: "2211", advert: "Join our medical team.", sector: "health" });
+    const msft = await job({ title: "Principal Cloud Networking Engineer", employer: "Microsoft", occ: "2139", advert: "Required: Doctorate Degree in Electrical Engineering." });
+    const sde = await job({ title: "Software Development Engineer", occ: "2136", advert: "Python and AWS every day." });
+    const backend = await job({ title: "Lead Backend Developers", occ: "2136" });
+    const bdm = await job({ title: "Business Development Manager", occ: "3545", advert: "Develop accounts across Ireland." });
+    const ase = await job({ title: "Account Solution Engineer", occ: "3545", advert: "Work with the accountant." });
+    expect(await q("doctor")).toEqual([physician.id]); // the live bug: "doctorate" in an advert no longer counts, the physician now does
+    expect(await q("Doctors")).toEqual([physician.id]);
+    expect(await q("registrar")).toEqual([physician.id]);
+    expect(await byAdvert("doctor")).toBe(false);
+    expect(await q("developer")).toEqual(sorted([sde.id, backend.id])); // the occupation; not "Business Development Manager"
+    expect(await q("accountant")).toEqual([]); // no accountant job: not "Account Solution Engineer", not an advert naming one
+    expect(await q("chef")).toEqual([]);
+    expect(await q("engineer")).toEqual(sorted([msft.id, sde.id, ase.id])); // no one code: title words
+    expect(await q("microsoft")).toEqual([msft.id]); // employer name
+    expect(await q("python")).toEqual([sde.id]); // no title has it: the advert fallback
+    expect(await byAdvert("python")).toBe(true);
+    expect(await q("doctorate")).toEqual([msft.id]);
+    expect(await byAdvert("doctorate")).toBe(true);
+    expect(await byAdvert("engineer")).toBe(false);
+    void bdm;
+  });
+
+  it("title and employer words, websearch syntax, plurals and word starts; stop words alone are no filter", async () => {
     const a = await job({ title: "Senior Radiographer", advert: "We need a radiographer." });
-    const b = await job({ title: "Staff nurse", employer: "Zephyrco Health" });
+    const b = await job({ title: "Staff nurse", employer: "Zephyrco Health", occ: "2231" });
     const c = await job({ title: "Lab assistant", advert: "Phlebotomy and senior nurse duties in a busy clinic." });
     const d = await job({ title: "Line cook", advert: "Kitchen work.", county: "Cork" });
-    const q = async (text: string, extra: SearchFilters = {}) => sorted((await walk("newest", { q: text, ...extra })).ids);
+    const e = await job({ title: "Director of Nursing", advert: "Lead the nurses." });
     expect(await q("radiographer")).toEqual([a.id]);
     expect(await q("RADIOGRAPHERS")).toEqual([a.id]);
+    expect(await q("radio")).toEqual([a.id]); // a word start
     expect(await q("zephyrco")).toEqual([b.id]);
+    expect(await q("nurses")).toEqual([b.id]); // the occupation and the title; c only says it in the advert
     expect(await q("phlebotomy")).toEqual([c.id]);
-    expect(await q("nurses")).toEqual(sorted([b.id, c.id]));
-    expect(await q('"senior nurse"')).toEqual([c.id]);
+    expect(await byAdvert("phlebotomy")).toBe(true);
+    expect(await q('"senior nurse"')).toEqual([c.id]); // no title has both words: the advert, phrase and all
+    expect(await q('"director of nursing"')).toEqual([e.id]); // a phrase with a stop word still finds the title
+    expect(await q("nurse -zephyrco")).toEqual(sorted([c.id, e.id])); // no other title says nurse: the adverts that do, with the note
+    expect(await byAdvert("nurse -zephyrco")).toBe(true);
     expect(await q("nurse -clinic")).toEqual([b.id]);
     expect(await q("radiographer or cook")).toEqual(sorted([a.id, d.id]));
     expect(await q("cook", { county: "Dublin" })).toEqual([]);
     expect(await q("cook", { county: "Cork" })).toEqual([d.id]);
     expect(await q("nothingmatchesthis")).toEqual([]);
-    const all = sorted([a.id, b.id, c.id, d.id]);
+    const all = sorted([a.id, b.id, c.id, d.id, e.id]);
     for (const stop of ["the", "a and the", "!!!", "-", '""', "or"]) expect(await q(stop), stop).toEqual(all);
-    expect((await listJobs(candidate(), { filters: { q: "the" } })).count).toEqual({ n: 4, more: false });
+    expect((await listJobs(candidate(), { filters: { q: "the" } })).count).toEqual({ n: 5, more: false });
+    expect(await byAdvert("the")).toBe(false);
+  });
+
+  it("the fallback holds on every page and sort, and sectorCounts agree with the list", async () => {
+    const made = await Promise.all(Array.from({ length: PAGE_SIZE + 3 }, (_, i) => job({ title: `Analyst ${i}`, advert: "Strong Kubernetes skills.", sector: i % 2 ? "IT" : "finance" })));
+    for (const sort of SORTS) {
+      const { ids, pages } = await walk(sort, { q: "kubernetes" });
+      expect(sorted(ids), sort).toEqual(sorted(made.map((m) => m.id)));
+      expect(pages.length).toBe(2);
+      expect(pages.every((pg) => pg.byAdvert), sort).toBe(true);
+    }
+    const n = Object.fromEntries((await sectorCounts(candidate(), { q: "kubernetes" })).filter((x) => x.jobs).map((x) => [x.sector, x.jobs]));
+    expect(n).toEqual({ IT: Math.floor((PAGE_SIZE + 3) / 2), finance: Math.ceil((PAGE_SIZE + 3) / 2) });
+    const t = Object.fromEntries((await sectorCounts(candidate(), { q: "analyst" })).filter((x) => x.jobs).map((x) => [x.sector, x.jobs]));
+    expect(t).toEqual(n);
+    expect((await walk("newest", { q: "analyst" })).pages.every((pg) => !pg.byAdvert)).toBe(true);
   });
 });
 
@@ -292,7 +341,8 @@ describe("hostile input", () => {
     const hostile = [
       "'; drop table job; --", "' or 1=1 --", "1); select pg_sleep(5); --", "nurse -cook", '"unclosed', '""', "-", "--", "or or or", "a & b | !c", ":*", "nurse:*",
       "(((", ")))", "<->", "\\", "\\'", "$1", "%", "_", "‮welder", "wel​der", "wel‍der", "�", "\u{1F600}", "a".repeat(200), "x ".repeat(100),
-      "Dröp täble", "اختبار", "测试", "\uD800",
+      "Dröp täble", "اختبار", "测试", "\uD800", 'x"y\'z', "o'brien", "back\\slash", "'':*", "'a':* & 'b'", "<2>", "doctor's", "café chefs", "full-stack",
+      "nurse ''", "' <-> '", "doctors -'x'",
     ];
     for (const q of hostile) for (const sort of SORTS) {
       const l = await listJobs(candidate(), { sort, filters: { q } });

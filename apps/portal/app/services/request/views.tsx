@@ -2,7 +2,7 @@
 // the frame's wording: no "who is asking" step (this is the employer portal), no employer email (the employer is the one asking), no service kind, no save for later (#287, L24), the upload
 // note says 4 MB (the route's limit) and "Copies only, never originals." (#297), the 30 day rule for copies (#99), our fee as the employer or agency's (CF1).
 import type { FormEvent, ReactNode } from "react";
-import { A, Breadcrumb, Button, Checkbox, Icon, Input, Notice, Pill, Select } from "@portal/ui";
+import { A, Breadcrumb, Button, Checkbox, Icon, Input, MonthField, Notice, Pill, Select } from "@portal/ui";
 import { Picker } from "../actions";
 import { fmtSize, permitFeeLabel, PRICE_LINE, SERVICE_FEE } from "../model";
 import { ClosedNotice, type Notice as NoticeProps } from "../views";
@@ -98,7 +98,7 @@ export function RequestView({ occupations, jobs, degree, onDegree, notice, error
               </div>
             </fieldset>
             <div className="grid gap-5 sm:grid-cols-3">
-              {degree === "yes" && <Input label="Month the degree was awarded" name="degreeAwardMonth" type="month" help="Optional." />}
+              {degree === "yes" && <MonthField label="Month the degree was awarded" name="degreeAwardMonth" help="Optional." />}
               <Input label="Contract length in months" name="contractMonths" inputMode="numeric" pattern="[0-9]{1,3}" title="Whole months, or leave empty for a permanent job" help="Leave empty if permanent." />
               <Input label="Hours a week" name="weeklyHours" inputMode="decimal" pattern="[0-9]{1,2}(\.[0-9]{1,2})?" title="For example 39" help="Optional. We assume 39." />
             </div>

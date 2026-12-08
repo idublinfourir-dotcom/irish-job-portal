@@ -1,7 +1,7 @@
 // The eligibility checker page body (frame C18), a pure view of the answers and the read. Not built, by decision #287 (Q52, L25): the public-pay and health insurance inputs, the per-rule
 // results, the graduate comparison and the "jobs that pass" count. The words of the answer are the checker's own (`why`); the headline and the registration block are worded here (BA20).
 import type { ReactNode } from "react";
-import { A, Breadcrumb, Button, Icon, Input, Notice, Radio } from "@portal/ui";
+import { A, Breadcrumb, Button, Icon, Input, MonthField, Notice, Radio } from "@portal/ui";
 import { wrap } from "../_content/head";
 import { shortDate } from "../_home/format";
 import { euro } from "../jobs/format";
@@ -46,7 +46,7 @@ function Form({ parsed, occupations }: { parsed: Parsed; occupations: Occupation
         <Radio name="degree" value="no" label="No, I do not have a relevant degree" defaultChecked={v.degree === "no"} />
         {e.degree && <p id="degree-error" role="alert" className="text-small font-semibold text-error">{e.degree}</p>}
       </fieldset>
-      <Input name="degreeMonth" type="month" label="Month you got your degree (optional)" defaultValue={v.degreeMonth} error={e.degreeMonth} help="Only if you have a relevant degree. A degree from the last 12 months has a lower minimum." />
+      <MonthField name="degreeMonth" label="Month you got your degree (optional)" defaultValue={v.degreeMonth} error={e.degreeMonth} help="Only if you have a relevant degree. A degree from the last 12 months has a lower minimum." />
       <Button type="submit" variant="dark" size="lg" className="self-start">Check eligibility</Button>
     </form>
   );

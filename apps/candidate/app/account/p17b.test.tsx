@@ -12,7 +12,7 @@ vi.mock("../../lib/data", () => ({}));
 import { descriptionProblem, titleProblem } from "../../lib/seo";
 import { BY_CODE, emailLinkError, sayAccount } from "./settings-messages";
 import { DegreeCard, CvCard, MAX_CV_BYTES, STAMPS } from "./profile/profile-form";
-import { monthLimits } from "./profile/dates";
+import { monthInLimits, monthLimits } from "./profile/dates";
 import { DataLog } from "./settings/data-log";
 import { DeleteForm } from "./settings/settings-forms";
 import { ReauthNotice } from "./reauth";
@@ -58,12 +58,16 @@ describe("the parts, in every state", () => {
   it("the degree card: three choices, the month picker only for a degree in the last 12 months (DD14), the minimums as read", () => {
     const lim = monthLimits(new Date("2026-11-25T10:00:00Z"));
     expect(lim).toEqual({ min: "2025-11", max: "2026-11" });
+    for (const ok of ["2025-11", "2026-03", "2026-11"]) expect(monthInLimits(ok, lim), ok).toBe(true);
+    for (const bad of ["2025-10", "2026-12", "", "-06", "2026-", "2026-13", "9999-99", "<script>"]) expect(monthInLimits(bad, lim), bad).toBe(false); // the edge-year months the selects cannot bound
     const mins = { criticalSkills: 40904, graduate: 36848, graduateMonths: 12 };
     const recent = html(<DegreeCard box="last_12_months" month="2026-08" field="" mins={mins} limits={lim} />);
-    expect(recent).toContain('type="month"'); expect(recent).toContain('min="2025-11"'); expect(recent).toContain('max="2026-11"'); expect(recent).toContain('value="2026-08"');
+    expect(recent).toContain('name="degreeMonth-month"'); expect(recent).toContain('name="degreeMonth-year"'); expect(recent).not.toContain('type="month"');
+    expect(recent.match(/<option[^>]*value="(\d{4})"/g)!.map((o) => o.match(/\d{4}/)![0])).toEqual(["2026", "2025"]); // the years are those of min and max, newest first
+    expect(recent).toMatch(/<option[^>]*value="08"[^>]*selected/); expect(recent).toMatch(/<option[^>]*value="2026"[^>]*selected/);
     expect(text(recent)).toContain("€36,848"); expect(text(recent)).toContain("12 months");
     const old = html(<DegreeCard box="relevant" month="" field="" mins={mins} limits={lim} />);
-    expect(old).not.toContain('type="month"'); expect(text(old)).toContain("€40,904");
+    expect(old).not.toContain("degreeMonth-month"); expect(text(old)).toContain("€40,904");
     const none = html(<DegreeCard box="none" month="" field="" mins={null} limits={lim} />);
     expect(none).not.toContain('name="degreeField"'); expect(none).not.toContain("€");
     for (const h of [recent, old, none]) { clean(h); expect(h.match(/type="radio"/g)).toHaveLength(3); }

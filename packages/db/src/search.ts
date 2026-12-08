@@ -6,6 +6,7 @@ import type pg from "pg";
 import {
   checkSalary, CONDITIONS, payScaleOf, registrationFor, RULES_CHECKED_ON as RULES_DATE, SOC2010_CODES, standingLine, type Minimums, type Registration, type RulesSnapshot, type Sector,
 } from "@portal/rules";
+import { occupation } from "@portal/matcher/rules";
 import { getRules } from "./rules-data";
 import { PERMITS, sponsoredOf, summarisePermits, type Permits } from "./dete";
 
@@ -119,20 +120,58 @@ export const filterHash = (f: SearchFilters) =>
 const NO_FILTERS = filterHash({});
 
 /**
- * The filters as SQL, every value a parameter numbered after `values`: `with` is a CTE (the keyword's matches) or empty, `where`
- * the terms to AND on. The keyword is matched once on the GIN index (job_live_search) in its own materialized CTE: checked row by row it reads
- * each row's search_vector out of TOAST, which cost over 1,000 pages for a common word on the full-size fill (test/perf/search.perf.ts).
+ * The SOC 2010 code a keyword names ("doctor", "staff nurses", "software developer"), read by the matcher's title rules, the same rules that file
+ * every fetched job: so "doctor" finds the "Consultant Physician" jobs. null for a word that names no one code ("manager", "engineer"), and for a
+ * keyword in search syntax (quotes, a minus, "or"): that searcher wrote a query, so only words are matched. A final plural s is tried off too.
  */
-export function filterSql(f: SearchFilters, values: unknown[]): { with: string; where: string } {
+export function keywordOccupation(q: string): string | null {
+  if (/"|(^|\s)-|\bor\b/i.test(q)) return null;
+  for (const t of [q, q.replace(/\b([a-z]{3,}[a-rt-z])s\b/gi, "$1")]) {
+    const code = occupation(t, "").occupationCode;
+    if (/^\d{4}$/.test(code)) return code;
+  }
+  return null;
+}
+
+// The keyword as title words (SR1): English stop words out (ts_debug marks them; "or" stays for the websearch syntax), then that syntax on the
+// 'simple' dictionary, so no stemming ("developer" is not "development", "doctor" not "doctorate"). Phrases loosen to AND (the title vector keeps
+// stop words, so "head of nursing" as a phrase would miss), a plural s comes off words of 5 letters or more ("nurses", not "aws" or "news"), and
+// a word of 3 letters or more matches as a word start ("nurse" finds "nurses"). Lexemes hold no space and the text between them always does, so the
+// patterns touch lexemes only. Built-in dictionaries only: the deploy runs before a migration is applied.
+const titleQuery = (q: string) =>
+  String.raw`nullif(regexp_replace(regexp_replace(regexp_replace(websearch_to_tsquery('simple', (select string_agg(case when d.lexemes = '{}' and lower(d.token) <> 'or' then ' ' else d.token end, '' order by d.n) ` +
+  String.raw`from ts_debug('english', ${q}::text) with ordinality d(alias, description, token, dictionaries, dictionary, lexemes, n)))::text, '<[-0-9]+>', '&', 'g'), ` +
+  String.raw`'''([^''\s]{3,}[^s''\s])s''', '''\1''', 'g'), '''([^''\s]{3,})''', '''\1'':*', 'g'), '')::tsquery`;
+
+/**
+ * The filters as SQL, every value a parameter numbered after `values`: `with` holds the keyword's CTEs or is empty, `where` the terms to AND on,
+ * `byAdvert` a boolean expression: true when the keyword's jobs are the advert fallback. The keyword (SR1, 8 Dec 2026, the engineer chose C):
+ *  - kt: the occupation it names (keywordOccupation), or its words in the title or employer name (titleQuery; index job_live_title_words, 0082).
+ *  - ka: only when it names no occupation and kt is empty, the old match on title, employer and advert with stemming (search_vector, index
+ *    job_live_search), so a skill only adverts name ("python") still finds jobs; the page then says so. Never for an occupation word: "doctor"
+ *    with no doctor jobs is an empty list, not adverts that ask for a doctorate.
+ * Each is a materialized CTE matched once on its index: checked row by row, search_vector comes out of TOAST, which cost over 1,000 pages for a
+ * common word on the full-size fill (test/perf/search.perf.ts). kt ignores the other filters, so whether ka runs depends on the keyword alone.
+ * ponytail: an occupation word with another word ("nurse cork", "software engineer microsoft") gives the whole occupation; the other word is not
+ * required. Split the keyword per word if searches like that turn up.
+ */
+export function filterSql(f: SearchFilters, values: unknown[]): { with: string; where: string; byAdvert: string } {
   const p = (v: unknown) => (values.push(v), `$${values.length}`);
   const pay = "num_nonnulls(job.salary_low, job.salary_high) > 0";
   const t: string[] = [];
-  let cte = "";
+  let cte = "", byAdvert = "false";
   if (f.q !== undefined) {
+    const q = p(f.q);
     // A query of stop words or punctuation only parses to nothing: then there is no keyword filter (the list is not emptied).
-    const tq = `websearch_to_tsquery('english', ${p(f.q)}::text)`;
-    cte = `kw as materialized (select id from job where status = 'live' and search_vector @@ ${tq})`;
-    t.push(`(numnode(${tq}) = 0 or job.id in (select id from kw))`);
+    const web = `websearch_to_tsquery('english', ${q}::text)`;
+    const occ = keywordOccupation(f.q);
+    const named = occ === null ? "" : `occupation_code = ${p(occ)}::text or `;
+    cte = `kt as materialized (select id from job where status = 'live' and (${named}to_tsvector('simple', title || ' ' || employer_name) @@ (select ${titleQuery(q)})))`;
+    if (occ === null) {
+      cte += `, ka as materialized (select id from job where status = 'live' and search_vector @@ ${web} and not exists (select 1 from kt))`;
+      byAdvert = "exists (select 1 from ka)";
+    }
+    t.push(`(numnode(${web}) = 0 or job.id in (select id from kt)${occ === null ? " or job.id in (select id from ka)" : ""})`);
   }
   if (f.occupationCode !== undefined) t.push(`job.occupation_code = ${p(f.occupationCode)}::text`);
   if (f.sector !== undefined) t.push(`job.sector = ${p(f.sector)}::text`);
@@ -141,7 +180,7 @@ export function filterSql(f: SearchFilters, values: unknown[]): { with: string; 
   if (f.badge !== undefined) t.push(`job.badge = ${p(f.badge)}::text`);
   if (f.postedWithin !== undefined) t.push(`job.posted_at > now() - ${p(f.postedWithin)}::int * interval '1 day'`);
   if (f.salaryStated) t.push(pay);
-  return { with: cte, where: t.map((x) => ` and ${x}`).join("") };
+  return { with: cte, where: t.map((x) => ` and ${x}`).join(""), byAdvert };
 }
 
 // The sort keys that follow (not quota_full) and come before id. Full-quota jobs sort last on every sort (#85).
@@ -218,12 +257,12 @@ export function listQuery(sort: Sort, cursor?: Cursor, dir: "after" | "before" =
     const ks = keys.map((k, i) => `${k} as k${i}`).join(", ");
     const page = keys.map((_, i) => `k${i}`);
     const values: unknown[] = [];
-    const { with: kw, where } = filterSql(filters, values);
+    const { with: kw, where, byAdvert } = filterSql(filters, values);
     return {
       text:
         `with ${kw && `${kw}, `}hits as materialized (select id, (not quota_full) as r, ${ks} from job where ${LIVE}${where} ` +
         `order by (not quota_full) desc, ${keys.map((k) => `${k} desc`).join(", ")}, id desc limit ${COUNT_CAP + 1}) ` +
-        `select ${LIST_WITH_EMPLOYER}, (select count(*) from hits)::int as capped ` +
+        `select ${LIST_WITH_EMPLOYER}, (select count(*) from hits)::int as capped, ${byAdvert} as by_advert ` +
         `from (select id, r, ${page.join(", ")} from hits order by r desc, ${page.map((k) => `${k} desc`).join(", ")}, id desc limit ${size + 1}) page ` +
         `join job on job.id = page.id ${CARD_JOINS} order by page.r desc, ${page.map((k) => `page.${k} desc`).join(", ")}, page.id desc`,
       values,
@@ -232,19 +271,19 @@ export function listQuery(sort: Sort, cursor?: Cursor, dir: "after" | "before" =
   const row = ["$1::boolean", ...KEYS[sort].map((k, i) => `$${i + 2}::${CAST[k.kind]}`), `$${keys.length + 2}::bigint`].join(", ");
   const op = dir === "after" ? "<" : ">";
   const values: unknown[] = [!cursor.quotaFull, ...cursor.keys, cursor.id];
-  const { with: kw, where } = filterSql(filters, values);
+  const { with: kw, where, byAdvert } = filterSql(filters, values);
   const order = `order by ${desc(dir === "after" ? "desc" : "asc")}`;
   const walk = `where ${LIVE}${where} and ((not job.quota_full), ${keys.map((k) => `job.${k}`).join(", ")}, job.id) ${op} (${row}) ${order} limit ${size + 1}`;
   // The walk takes only ids, so it stays in the index and does not read every row it skips (a rare word skips most rows), and the joins of the card
   // run on the page's 21 rows only (a join beside the walk let the planner sort 450 rows and read organisation row by row).
-  const text = `with ${kw && `${kw}, `}page as materialized (select job.id from job ${walk}) select ${LIST_WITH_EMPLOYER} from page join job on job.id = page.id ${CARD_JOINS} ${order}`;
+  const text = `with ${kw && `${kw}, `}page as materialized (select job.id from job ${walk}) select ${LIST_WITH_EMPLOYER}, ${byAdvert} as by_advert from page join job on job.id = page.id ${CARD_JOINS} ${order}`;
   return { text, values };
 }
 
 export type ListRow = {
   id: string; title: string; employer_name: string; county: string | null; salary_low: number | null; salary_high: number | null;
   pay_grade: string | null; pass_route: string; badge: string | null; quota_full: boolean; posted_at: Date; posted_text: string;
-  sponsor_sort: number; salary_sort: number; last_ok_at: Date | null; capped?: number;
+  sponsor_sort: number; salary_sort: number; last_ok_at: Date | null; capped?: number; by_advert?: boolean;
   contract_months: number | null; permit_history: string; source: string; employer_slug: string; employer_logo_url: string | null;
 };
 /** A row of LIST alone: the employer is added by the caller (a scoped page). */
@@ -276,6 +315,8 @@ export type JobList = {
   previous: string | null;
   /** First page only (carry it in the link, later pages do not count): n stops at 200, more means over 200. */
   count: { n: number; more: boolean } | null;
+  /** True when no title, employer or occupation matched the keyword and these are jobs whose advert mentions it (filterSql, SR1). */
+  byAdvert: boolean;
 };
 
 const NUM = new Intl.NumberFormat("en-IE");
@@ -339,6 +380,7 @@ export async function listJobs(db: Db, opts: { sort?: Sort; after?: string; befo
     next: dir === "before" ? (last ? cursorOf(sort, last, f) : null) : beyond,
     previous: dir === "before" ? beyond : token !== undefined && first ? cursorOf(sort, first, f) : null,
     count: token === undefined ? { n: Math.min(all[0]?.capped ?? 0, COUNT_CAP), more: (all[0]?.capped ?? 0) > COUNT_CAP } : null,
+    byAdvert: all[0]?.by_advert === true,
   };
 }
 

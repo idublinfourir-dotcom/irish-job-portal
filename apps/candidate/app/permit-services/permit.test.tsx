@@ -146,8 +146,8 @@ describe("the request form (C20)", () => {
     expect(p).not.toMatch(/Employer contact email|New application|Renewal|Not sure|Save for later/);
     expect(p).toMatch(/name="annualPay"/);
     expect(p).toMatch(/name="relevantDegree"/);
-    expect(p).not.toMatch(/name="degreeAwardMonth"/); // only once the degree answer is Yes
-    expect(html(view({ degree: "yes" }))).toMatch(/name="degreeAwardMonth"/);
+    expect(p).not.toMatch(/name="degreeAwardMonth/); // only once the degree answer is Yes
+    expect(html(view({ degree: "yes" }))).toMatch(/name="degreeAwardMonth-month"/);
     expect(p).not.toMatch(/name="employerContact"/); // only with a job
   });
   it("says 4 MB and the 30 day rule, never the frame's 10 MB or 'never keep a passport'", () => {
@@ -253,6 +253,9 @@ describe("the body the form sends (POST /api/candidate/cases)", () => {
   it("holds only documented keys, trimmed, with empty ones left out and the degree as the text true or false", () => {
     const b = buildRequest(f, null);
     expect(b).toEqual({ permitType: "critical_skills", offerDetails: { occupationCode: "2136", annualPay: "45000", relevantDegree: "true", degreeAwardMonth: "2025-06", employerName: "Example Care Ltd", title: "Fake Developer", startDate: "2027-01-04", weeklyHours: "39" }, servicesConsent: true });
+    expect(buildRequest({ ...f, degreeAwardMonth: "", "degreeAwardMonth-month": "06", "degreeAwardMonth-year": "2025" }, null).offerDetails.degreeAwardMonth).toBe("2025-06"); // the form's two selects
+    for (const [m, y] of [["06", ""], ["", "2025"], ["13", "2025"], ["06", "<script>"]]) // half-chosen or odd: left out, as the old month input sent nothing
+      expect(buildRequest({ ...f, degreeAwardMonth: "", "degreeAwardMonth-month": m, "degreeAwardMonth-year": y }, null).offerDetails).not.toHaveProperty("degreeAwardMonth");
     expect(buildRequest({ ...f, relevantDegree: "no" }, null).offerDetails).toMatchObject({ relevantDegree: "false" });
     expect(buildRequest({ ...f, relevantDegree: "no" }, null).offerDetails).not.toHaveProperty("degreeAwardMonth");
   });

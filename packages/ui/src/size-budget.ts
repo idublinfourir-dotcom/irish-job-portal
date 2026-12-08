@@ -6,6 +6,7 @@
 // sizes); portal and admin unchanged at 5.6 KB. CSS budget raised to about 20 percent over that; the JS budget is unchanged.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 
 // Re-measured 24 Nov 2026 with wave 1 finished, the search and job pages (P7, P8) and the designer's kit: the candidate sheet is one file for every page,
@@ -37,16 +38,27 @@ export function overBudget(m: ReturnType<typeof measure>): string[] {
   return out;
 }
 
-/** The HTML-shaped list of what the home page loads, from the build manifests, for an app whose home page is not prerendered. */
-export function manifestHtml(nextDir: string): string {
+/**
+ * The HTML-shaped list of what the page `dir` (its folder under server/app, ending in "page", "page" for the home page) loads, from the build manifests:
+ * polyfills, root main files, and the entry scripts and styles of the layout and of the page itself (not not-found's or global-error's).
+ * Next 16.5 writes the client reference manifest as a script with shared tables (`s`, `l`) and entries like `"...app/layout":l[5]`, so the script is run
+ * in an empty vm context and read as data instead of being matched with a regex.
+ */
+export function entryHtml(nextDir: string, dir: string): string {
   const read = (f: string) => readFileSync(path.join(nextDir, f), "utf8");
   const build = JSON.parse(read("build-manifest.json")) as { polyfillFiles: string[]; rootMainFiles: string[] };
-  const ref = read("server/app/page_client-reference-manifest.js");
-  // entryJSFiles lists plain paths, entryCSSFiles lists { path } objects; only the layout's and the page's entries count (not global-error's).
-  const js = [...build.polyfillFiles, ...build.rootMainFiles, ...[...ref.matchAll(/app\/(?:layout|page)":\[("static[^\]]*)\]/g)].flatMap((m) => m[1]!.match(/static\/[^"]+\.js/g) ?? [])];
-  const css = [...ref.matchAll(/app\/(?:layout|page)":\[(\{[^\]]*)\]/g)].flatMap((m) => m[1]!.match(/static\/[^"]+\.css/g) ?? []);
+  const sandbox: { __RSC_MANIFEST?: Record<string, { entryJSFiles: Record<string, string[]>; entryCSSFiles: Record<string, { path: string }[]> }> } = {};
+  runInNewContext(read(`server/app/${dir}_client-reference-manifest.js`), sandbox);
+  const m = Object.values(sandbox.__RSC_MANIFEST ?? {})[0];
+  if (!m) throw new Error(`no client reference manifest for ${dir}`);
+  const mine = <T>(entries: Record<string, T[]>) => Object.entries(entries).filter(([k]) => k.endsWith("/app/layout") || k.endsWith(`/app/${dir}`)).flatMap(([, v]) => v);
+  const js = [...build.polyfillFiles, ...build.rootMainFiles, ...mine(m.entryJSFiles)];
+  const css = mine(m.entryCSSFiles).map((c) => c.path);
   return [...js.map((f) => `<script src="/_next/${f}">`), ...css.map((f) => `<link href="/_next/${f}">`)].join("");
 }
+
+/** The home page of an app whose home page is not prerendered. */
+export const manifestHtml = (nextDir: string): string => entryHtml(nextDir, "page");
 
 export const APPS = ["candidate", "portal", "admin"] as const;
 

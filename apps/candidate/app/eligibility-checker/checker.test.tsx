@@ -22,6 +22,9 @@ describe("what the page takes from its address", () => {
     const p = parseChecker({ ...ok, degreeMonth: "2026-06", months: "24", hours: "39", title: "Staff Nurse", junk: "x" }, list);
     expect(p.errors).toEqual({});
     expect(Object.fromEntries(p.query!)).toEqual({ occupationCode: "2231", annualPay: "42000", relevantDegree: "true", degreeAwardMonth: "2026-06", contractMonths: "24", weeklyHours: "39", title: "Staff Nurse" });
+    const two = parseChecker({ ...ok, "degreeMonth-month": "06", "degreeMonth-year": "2026" }, list); // the form's two selects give the same query as degreeMonth=2026-06
+    expect(two.values.degreeMonth).toBe("2026-06"); expect(two.query!.get("degreeAwardMonth")).toBe("2026-06");
+    expect(parseChecker({ ...ok, "degreeMonth-month": "", "degreeMonth-year": "" }, list).query!.has("degreeAwardMonth")).toBe(false);
     expect(parseChecker({ occupation: "5434", pay: "€ 30,500.50", degree: "no", degreeMonth: "2026-06" }, list).query!.toString()).toBe("occupationCode=5434&annualPay=30500.50&relevantDegree=false"); // the month is read only with a degree
   });
   it("takes the occupation as an option, a bare code or an exact title; nothing else", () => {
@@ -46,6 +49,9 @@ describe("what the page takes from its address", () => {
     bad({ degree: "" }, "degree");
     bad({ degree: "maybe" }, "degree");
     bad({ degreeMonth: "2026-13" }, "degreeMonth");
+    for (const degreeMonth of ["9999-99", "x".repeat(500), "<script>alert(1)</script>"]) bad({ degreeMonth }, "degreeMonth");
+    bad({ "degreeMonth-month": "13", "degreeMonth-year": "2026" }, "degreeMonth"); // the form's two selects
+    bad({ "degreeMonth-month": "06", "degreeMonth-year": "" }, "degreeMonth"); // a month without a year is refused, not dropped
     bad({ months: "1000" }, "months");
     bad({ months: "-1" }, "months");
     bad({ hours: "0" }, "hours");
@@ -69,7 +75,7 @@ describe("the page", () => {
     const h = view();
     expect(h).toContain('method="get"');
     expect(h).toContain('action="/eligibility-checker"');
-    for (const n of ["occupation", "pay", "months", "hours", "title", "degree", "degreeMonth"]) expect(h).toContain(`name="${n}"`);
+    for (const n of ["occupation", "pay", "months", "hours", "title", "degree", "degreeMonth-month", "degreeMonth-year"]) expect(h).toContain(`name="${n}"`);
     expect(h).toContain('<option value="Nurses (2231)"');
     expect(h.match(/<h1\b/g)).toHaveLength(1);
     expect(h).toContain("Your result appears here");

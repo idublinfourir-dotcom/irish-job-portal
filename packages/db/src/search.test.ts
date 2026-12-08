@@ -4,7 +4,7 @@ import { checkAlert } from "./alerts";
 import { CONDITIONS, rulesV1 } from "@portal/rules";
 import {
   BadSearchInput, card, checkJobFilters, checkSearch, decodeCursor, encodeCursor, filterHash, getJob, listJobs, listQuery, MAX_Q, employerLabels, jobMinimums, parseSearch, payScaleLine, salaryLine, searchParams,
-  sectorCounts, sectorCountsQuery, SORTS, toAlertBody, type Cursor, type SearchFilters, type Sort,
+  keywordOccupation, sectorCounts, sectorCountsQuery, SORTS, toAlertBody, type Cursor, type SearchFilters, type Sort,
 } from "./search";
 
 const at = "2026-11-11 14:35:01.123456+00";
@@ -127,7 +127,7 @@ describe("listJobs input", () => {
   });
 
   it("an empty first page has count 0 and no cursors", async () => {
-    expect(await listJobs({ query: () => Promise.resolve({ rows: [] }) } as never)).toEqual({ jobs: [], next: null, previous: null, count: { n: 0, more: false } });
+    expect(await listJobs({ query: () => Promise.resolve({ rows: [] }) } as never)).toEqual({ jobs: [], next: null, previous: null, count: { n: 0, more: false }, byAdvert: false });
   });
 });
 
@@ -275,10 +275,49 @@ describe("the filter SQL", () => {
       expect(q.text).not.toMatch(/offset|job\.\*/i);
     }
     expect(first.text).toMatch(/limit 201\)/);
-    // the keyword is one GIN match in its own CTE, and a cursor page walks ids only, then reads its 21 rows
-    expect(first.text).toMatch(/^with kw as materialized \(select id from job where status = 'live' and search_vector @@ websearch_to_tsquery/);
+    // SR1: the keyword is first matched on title and employer words in its own CTE, then, as it names no occupation, on the advert only when that is
+    // empty; each is one GIN match. A cursor page walks ids only, then reads its 21 rows
+    for (const q of [first, next]) {
+      expect(q.text).toMatch(/^with kt as materialized \(select id from job where status = 'live' and \(to_tsvector\('simple', title \|\| ' ' \|\| employer_name\) @@ \(select nullif\(/);
+      expect(q.text).toContain(", ka as materialized (select id from job where status = 'live' and search_vector @@ websearch_to_tsquery('english', $");
+      expect(q.text).toContain("and not exists (select 1 from kt))");
+      expect(q.text).toContain("exists (select 1 from ka) as by_advert");
+      expect(q.text).not.toContain("and (occupation_code = $"); // keyword syntax ("--") names no occupation; the occupation filter is job.occupation_code
+    }
     expect(next.text).toContain("page as materialized (select job.id from job where");
     expect(listQuery(sort, cursorFor(sort), "after", { county: "Cork" }).text).toMatch(/^with page as materialized \(select job\.id from job where/);
+  });
+});
+
+describe("keyword occupation (SR1)", () => {
+  it("stays fast on hostile public input: the matcher's title rules run twice on up to 200 characters", () => {
+    const hostile = ["a".repeat(200), "s".repeat(200), "senior ".repeat(28), "chef de ".repeat(25), " -".repeat(100), "nurse".repeat(40), "doctor ".repeat(28), `${"é".repeat(99)}s`];
+    for (const h of hostile) keywordOccupation(h); // compile the rules once
+    for (const h of hostile) {
+      const t = performance.now();
+      for (let i = 0; i < 20; i++) keywordOccupation(h);
+      const ms = (performance.now() - t) / 20;
+      expect(ms, `${h.slice(0, 12)}: ${ms.toFixed(2)} ms`).toBeLessThan(5); // measured 0.4 ms at most (8 Dec); a backtracking rule takes seconds
+    }
+  });
+  it("names the SOC code the matcher's title rules give a plain keyword, plural or not", () => {
+    for (const [q, code] of [
+      ["doctor", "2211"], ["doctors", "2211"], ["Registrar", "2211"], ["doctor jobs", "2211"], ["nurse", "2231"], ["staff nurses", "2231"],
+      ["developer", "2136"], ["Software Developers", "2136"], ["chef", "5434"], ["chefs", "5434"], ["accountant", "2421"],
+    ] as const) expect(keywordOccupation(q), q).toBe(code);
+  });
+  it("is null for a word that names no one code, and for a keyword in search syntax", () => {
+    for (const q of ["manager", "engineer", "python", "microsoft", "the", "!!!", '"doctor"', "doctor -locum", "-doctor", "nurse or doctor", "x'); drop table job; --", "doctorate"]) {
+      expect(keywordOccupation(q), q).toBeNull();
+    }
+  });
+  it("an occupation keyword is matched on the code or the title, never on the advert", () => {
+    const q = listQuery("sponsor", undefined, "after", { q: "doctors" });
+    expect(q.values).toEqual(["doctors", "2211"]);
+    expect(q.text).toContain("and (occupation_code = $2::text or to_tsvector('simple', title || ' ' || employer_name) @@ (select nullif(");
+    expect(q.text).not.toContain("ka as materialized");
+    expect(q.text).not.toContain("search_vector @@");
+    expect(q.text).toContain("false as by_advert");
   });
 });
 
@@ -306,7 +345,8 @@ describe("sectorCountsQuery (B11)", () => {
   });
   it("a keyword is one materialized match, and a hostile keyword stays a parameter", () => {
     const q = sectorCountsQuery({ q: "x'); drop table job; --" });
-    expect(q.text).toMatch(/^with kw as materialized \(select id from job where status = 'live' and search_vector @@ websearch_to_tsquery\('english', \$1::text\)\) select/);
+    expect(q.text).toMatch(/^with kt as materialized \(select id from job where status = 'live' and \(to_tsvector\('simple', title \|\| ' ' \|\| employer_name\) @@ \(select nullif\(/);
+    expect(q.text).toContain(", ka as materialized (select id from job where status = 'live' and search_vector @@ websearch_to_tsquery('english', $1::text) and not exists (select 1 from kt)) select");
     expect(q.text).not.toContain("drop");
   });
   it("refuses a bad filter before any statement", async () => {

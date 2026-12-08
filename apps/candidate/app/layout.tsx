@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { DM_Sans, Outfit } from "next/font/google";
-import { CandidateShell, Motion, PreCover, SITE_NAME, SiteAnalytics } from "@portal/ui";
+import { CandidateShell, Motion, SITE_NAME, SiteAnalytics } from "@portal/ui";
 import { readSiteFrame, siteOrigin } from "../lib/data";
 import { HINT_SCRIPT } from "../lib/hint";
 import { jsonLd, organizationLd, siteRobots, websiteLd } from "../lib/seo";
@@ -23,7 +23,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" suppressHydrationWarning className={`${outfit.variable} ${dmSans.variable}`}>
       <body>
         <script>{HINT_SCRIPT}</script>
-        <PreCover />
         {origin && (
           <>
             <script type="application/ld+json">{jsonLd(organizationLd(origin))}</script>

@@ -1,6 +1,7 @@
 // Integration: changed adverts, adverts gone, adverts that come back (design 3.8), against the real test database as app_fetcher.
 // Every scenario is two or three runBoards calls with a fake board whose answer changes between calls. Plans are written by hand
 // (helpers.plan) except where a test says it uses the real chain. No network, no real board.
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { rulesMatcher } from "@portal/matcher";
 import type { RawAdvert } from "@portal/sources";
@@ -623,6 +624,43 @@ describe("GF1: wrong badges the hand check found", () => {
     expect(await row(w.id("s"))).toMatchObject({ job_id: null, result: "rejected", stage: "6 not on Critical Skills list" });
     expect(await row(w.id("v"))).toMatchObject({ job_id: null, result: "rejected", stage: "4 says no sponsorship" });
     expect(await row(w.id("q"))).toMatchObject({ status: "live" });
+  });
+});
+
+// JI2 (8 December 2026): job 928 "Executive Architect" was coded 2135 and job 737 "Professor in Cancer Nursing" 2231. Migration 0083 clears the hash of the live fetched jobs
+// whose title it can change, and the next fetch, with the new matcher, recodes them through the real chain. Both new codes are on the Critical Skills list, so the badge stays.
+describe("JI2: a cleared hash leads to the live job being recoded", () => {
+  const MIGRATION = readFileSync(new URL("../../db/migrations/0083_ji2_reread.sql", import.meta.url), "utf8").replace(/^(set|reset) role.*$/gm, ""); // the pools log in as postgres
+  const stale: Deps["matcher"] = async (title) => ({ match: { occupationCode: /nurs/i.test(title) ? "2231" : "2135", onCriticalSkillsList: "yes", confidence: "high" }, quote: null, modelId: "rules", failure: null });
+  const rules: Deps["matcher"] = async (title, description) => ({ match: await rulesMatcher(title, description), quote: null, modelId: "rules", failure: null });
+  const code = async (external: string) => (await su("select j.occupation_code, j.badge from job j join fetched_advert f on f.id = j.fetched_advert_id where f.external_id = $1", [external]))[0];
+  const revit = "Have excellent Autodesk Revit skills (or similar parametric 3d drafting software) and a strong understanding of BIM (Building Information Modelling)";
+  it("clears the hash on the two patterns only, then the next fetch recodes them and they keep the badge and stay live", async () => {
+    const w = world("Amazon");
+    const ads = { arch: "Executive Architect", prof: "Professor in Cancer Nursing, Permanent, 1FTE, Joint appointment with Saolta University Health Care", lect: "Lecturer in Adult Nursing",
+      cloud: "Cloud Architect", nurse: "Registered Nurse", tutor: "Nurse Tutor", prof2: "Professor of Physics" };
+    for (const [k, title] of Object.entries(ads)) w.put(k, "passed", { title, description: k === "arch" ? `Build fake things. ${revit}` : "Build fake things." });
+    const first = (m: Deps["matcher"]) => w.go({ real: true, matcher: m, checkBatch: fakeModel().checkBatch });
+    expect(await first(stale)).toMatchObject({ unsaved: [] });
+    for (const k of ["arch", "prof", "lect", "cloud"]) expect(await row(w.id(k)), k).toMatchObject({ status: "live" });
+    expect((await code(w.id("arch")))!.occupation_code).toBe("2135");
+    expect((await code(w.id("prof")))!.occupation_code).toBe("2231");
+
+    const done = await db.query("postgres", MIGRATION);
+    expect(done.rowCount).toBeGreaterThanOrEqual(4); // arch, cloud, prof, lect (other tests' live jobs with these words may add more)
+    const hashed = async (k: string) => (await row(w.id(k))).content_hash !== null;
+    for (const k of ["arch", "cloud", "prof", "lect"]) expect(await hashed(k), k).toBe(false);
+    for (const k of ["nurse", "tutor", "prof2"]) expect(await hashed(k), k).toBe(true); // not touched: "Registered Nurse", "Nurse Tutor", a professor who is not in nursing
+    expect((await db.query("postgres", MIGRATION)).rowCount).toBe(0); // runs once: the hash is already gone
+
+    const r = await first(rules);
+    expect(r).toMatchObject({ unsaved: [], changed: 4, closed: 0 });
+    expect(await code(w.id("arch"))).toEqual({ occupation_code: "2431", badge: "critical_skills_eligible" });
+    expect(await code(w.id("prof"))).toEqual({ occupation_code: "2311", badge: "critical_skills_eligible" });
+    expect(await code(w.id("lect"))).toEqual({ occupation_code: "2311", badge: "critical_skills_eligible" });
+    expect(await code(w.id("cloud"))).toEqual({ occupation_code: "2135", badge: "critical_skills_eligible" }); // re-read, same answer
+    for (const k of ["arch", "prof", "lect", "cloud", "nurse"]) expect(await row(w.id(k)), k).toMatchObject({ status: "live", result: "passed" });
+    expect((await code(w.id("prof2")))!.occupation_code).toBe("2135"); // the stale stub's code: this advert was not read again
   });
 });
 

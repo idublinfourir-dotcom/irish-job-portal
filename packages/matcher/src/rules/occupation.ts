@@ -31,11 +31,21 @@ const ASSOCIATE = pyRegex(String.raw`\bassociate\b`);
 const QUALIFIED = pyRegex(String.raw`\b(chartered|aca|acca|cpa|qualified)\b`);
 const NOT_ANALYTICS = pyRegex(String.raw`\b(fp ?& ?a|financial planning|customer risk)\b`);
 
-/** The GF1 narrowing of a 2421 or 2424 title match, or null when the Python's answer stands. `t` is the padded lower-case title. */
+// NEW BEHAVIOUR (8 December 2026, JI2), not in the Python. Two live jobs were coded wrongly (job 928 "Executive Architect" at a county council, job 737
+// "Professor in Cancer Nursing" at a university), and the keyword search now files a job under its occupation. Both are narrowed as far as
+// the 1,303 labelled adverts allow: neither changes the code of any of them (29 have "architect" in the title, all IT or chip design; none is a nursing professor).
+// 2231 (registered nurses): a professor or lecturer in nursing is a higher education teaching professional, 2311, also on the Critical Skills list.
+const ACADEMIC_POST = pyRegex(String.raw`\b(professor|lecturer|lectureship)\b`);
+// AMBIG-ARCH: the advert of a building architect can say "software" (drafting software next to Revit), which IT_CONTEXT reads as 2135.
+// Tight on purpose: bare "building" or "planning" also turn up in IT adverts, so they are not here.
+const BUILDING_ARCH_CONTEXT = pyRegex(String.raw`\b(revit|bim|autocad|riai|building information|building (regulations|control)|planning (permission|application)|conservation)\b`, true);
+
+/** The GF1 and JI2 narrowing of a 2421, 2424 or 2231 title match, or null when the Python's answer stands. `t` is the padded lower-case title. */
 export function narrowed(code: string, t: string): OccupationMatch | null {
   if (code === "2421" && SAFETY.test(t) && AUDIT.test(t) && !CONSTRUCTION.test(t)) return match("3567", "no", "medium");
   if (code === "2421" && FUND.test(t) && ASSOCIATE.test(t) && !QUALIFIED.test(t)) return match("4129", "no", "medium");
   if (code === "2424" && NOT_ANALYTICS.test(t)) return match("none", "unknown", "none");
+  if (code === "2231" && ACADEMIC_POST.test(t)) return match("2311", "yes", "medium");
   return null;
 }
 
@@ -53,7 +63,7 @@ export function occupation(title: string, description: string): OccupationMatch 
       if (CONSTRUCTION_CONTEXT.test(desc)) return match("2436", "yes", "medium");
     }
     if (code === "AMBIG-BA" && IT_CONTEXT.test(desc)) return match("2135", "yes", "medium");
-    if (code === "AMBIG-ARCH") return IT_CONTEXT.test(desc) ? match("2135", "yes", "medium") : match("2431", "yes", "medium");
+    if (code === "AMBIG-ARCH") return IT_CONTEXT.test(desc) && !BUILDING_ARCH_CONTEXT.test(desc) ? match("2135", "yes", "medium") : match("2431", "yes", "medium");
     if (code === "AMBIG-GENERIC" && ENGINEER_WORD.test(t)) {
       return FIELD_ENGINEER.test(t) ? match("engineer?", "unknown", "low") : match("212x/213x", "yes", "medium");
     }

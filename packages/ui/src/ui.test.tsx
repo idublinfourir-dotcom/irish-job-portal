@@ -6,9 +6,10 @@ import { describe, expect, it } from "vitest";
 import { SITE_NAME as AUTH_SITE_NAME } from "../../auth/src/email-layout";
 import {
   ADMIN_ROLES, AdminShell, Breadcrumb, BUTTON_VARIANTS, Button, CandidateShell, Card, Checkbox, CookieBanner, CriticalSkillsBadge, Dialog, EmptyState, ICON_NAMES, Icon,
-  Input, JobCard, Notice, Pager, Pill, PortalShell, Radio, Select, Skeleton, SITE_NAME, SponsorBadge, Tabs, Textarea, Toggle,
+  Input, JobCard, MonthField, Notice, Pager, Pill, PortalShell, Radio, Select, Skeleton, SITE_NAME, SponsorBadge, Tabs, Textarea, Toggle,
 } from "./index";
 import { Kit } from "./kit";
+import { readMonth } from "./month";
 
 describe("brand", () => {
   it("is the same constant as the email layout", () => expect(SITE_NAME).toBe(AUTH_SITE_NAME));
@@ -367,5 +368,40 @@ describe("site footer after the join band", () => {
     expect(cls).toContain("[html:not([data-in])_main:has(>[data-join]:last-child)+&]:mt-0");
     expect(cls).toContain("[html:not([data-in])_main:has(>[data-join]:last-child)+&]:rounded-none");
     expect(cls).not.toMatch(/(^| )\[main:has/); // no rule that also fires for a signed-in candidate
+  });
+});
+
+describe("MonthField", () => {
+  const now = new Date().getUTCFullYear();
+  const years = (h: string) => [...h.matchAll(/<option[^>]*value="(\d{4})"/g)].map((m) => m[1]);
+  it("is a fieldset with a legend and two named, labelled selects: January to December and the years, newest first", () => {
+    const h = html(<MonthField name="m" label="Month of award" />);
+    expect(h).toMatch(/<fieldset[^>]*>\s*<legend[^>]*>Month of award<\/legend>/);
+    expect(h).toContain('name="m-month"'); expect(h).toContain('name="m-year"');
+    expect(h.match(/<label[^>]*class="sr-only"[^>]*>(Month|Year)<\/label>/g)).toHaveLength(2);
+    expect(h).toContain(">January<"); expect(h).toContain(">December<"); expect(h).not.toContain('type="month"');
+    expect(years(h)[0]).toBe(String(now)); expect(years(h)).toHaveLength(61);
+  });
+  it("preselects the default, bounds the years by min and max, and adds a default year outside them", () => {
+    const h = html(<MonthField name="m" label="x" defaultValue="2026-08" min="2025-11" max="2026-11" />);
+    expect(years(h)).toEqual(["2026", "2025"]);
+    expect(h).toMatch(/<option[^>]*value="08"[^>]*selected/); expect(h).toMatch(/<option[^>]*value="2026"[^>]*selected/);
+    expect(years(html(<MonthField name="m" label="x" defaultValue="1990-01" min="2025-11" max="2026-11" />))).toEqual(["2026", "2025", "1990"]);
+    expect(html(<MonthField name="m" label="x" defaultValue="9999-99" />)).not.toMatch(/value="[^"]+"[^>]*selected/); // only the empty choice is selected
+  });
+  it("marks both selects required, and links help and error to the fieldset", () => {
+    const h = html(<MonthField name="m" label="x" required help="Help text" error="Bad month" />);
+    expect(h.match(/required=""/g)).toHaveLength(2);
+    const id = /aria-describedby="([^"]+)"/.exec(h)![1]!.split(" ");
+    for (const i of id) expect(h).toContain(`id="${i}"`);
+    expect(id).toHaveLength(2); expect(h).toContain('role="alert"'); expect(h.match(/aria-invalid="true"/g)).toHaveLength(2);
+  });
+  it("readMonth joins the two parts, gives empty for neither, and passes half or hostile values on for the caller to refuse", () => {
+    const of = (o: Record<string, unknown>) => readMonth("m", (k) => o[k]);
+    expect(of({ "m-month": "06", "m-year": "2026" })).toBe("2026-06");
+    expect(of({ "m-month": "", "m-year": "" })).toBe(""); expect(of({})).toBe("");
+    expect(of({ "m-month": "06", "m-year": "" })).toBe("-06"); expect(of({ "m-month": "", "m-year": "2026" })).toBe("2026-");
+    expect(of({ "m-month": "99", "m-year": "9999" })).toBe("9999-99");
+    expect(of({ "m-month": "<script>".repeat(50), "m-year": ["1", "2"] }).length).toBeLessThanOrEqual(13);
   });
 });

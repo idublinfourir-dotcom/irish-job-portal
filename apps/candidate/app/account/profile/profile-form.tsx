@@ -2,7 +2,9 @@
 // The profile and CV forms (frame NA3). Uncontrolled fields read with FormData; the saves are PUT /api/candidate/profile and PUT, DELETE /api/candidate/cv
 // (docs/openapi/candidate.yaml). The CV download is the route's own link (a 302 to a link that works for 60 seconds), never stored in the page.
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Button, Icon, Input, Notice, Select } from "@portal/ui";
+import { Button, Icon, Input, MonthField, Notice, Select } from "@portal/ui";
+import { readMonth } from "@portal/ui/month";
+import { monthInLimits } from "./dates";
 import { shortDate, eur } from "../../_home/format";
 import { send } from "../send";
 import { sayAccount } from "../settings-messages";
@@ -23,6 +25,8 @@ export const MAX_CV_BYTES = 4194304;
 const kb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const orNull = (v: FormDataEntryValue | null) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
+const long = (m: string) => new Date(`${m}-01`).toLocaleString("en-IE", { month: "long", year: "numeric", timeZone: "UTC" });
+
 /** The degree card's three choices (DD14: the second one asks for a month). */
 export function DegreeCard({ box, month, field, mins, limits, onBox }: { box: ProfileData["degreeBox"]; month: string; field: string; mins: Mins | null; limits: { min: string; max: string }; onBox?: (b: ProfileData["degreeBox"]) => void }) {
   return (
@@ -35,7 +39,7 @@ export function DegreeCard({ box, month, field, mins, limits, onBox }: { box: Pr
           </label>
         ))}
       </div>
-      {box === "last_12_months" && <Input label="Month you got your degree" name="degreeMonth" type="month" required min={limits.min} max={limits.max} defaultValue={month} help="Pick the month of your award. It must be in the last 12 months." />}
+      {box === "last_12_months" && <MonthField label="Month you got your degree" name="degreeMonth" required min={limits.min} max={limits.max} defaultValue={month} help="Pick the month of your award. It must be in the last 12 months." />}
       {box !== "none" && <Input label="Degree subject (optional)" name="degreeField" maxLength={120} defaultValue={field} />}
       {mins && (
         <p className="flex gap-3 rounded-card bg-lilac p-4">
@@ -88,13 +92,16 @@ export function ProfileForm({ signUpName = "", profile, cv: first, mins, bodies,
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const degree = f.get("degree");
+    const month = readMonth("degreeMonth", (k) => f.get(k));
+    // the month selects bound the years only, so the months of the first and last year are refused here (the old month input did it with min and max)
+    if (degree === "last_12_months" && !monthInLimits(month, limits)) return void setState({ kind: "error", text: `Choose the month you got your degree, from ${long(limits.min)} to ${long(limits.max)}.`, reauth: false });
     const body = {
       fullName: orNull(f.get("fullName")), phone: orNull(f.get("phone")), occupationCode: orNull(f.get("occupationCode")),
       yearsExperience: orNull(f.get("yearsExperience")) === null ? null : Number(f.get("yearsExperience")),
       hasRelevantDegree: degree === "none" ? false : true,
       degreeField: degree === "none" ? null : orNull(f.get("degreeField")),
       // "last 12 months" needs the month; "relevant" keeps whatever month was stored (the box derives from it, so an old one stays "relevant").
-      degreeAwardedMonth: degree === "last_12_months" ? (orNull(f.get("degreeMonth")) ? `${orNull(f.get("degreeMonth"))}-01` : null) : degree === "relevant" ? profile?.degreeAwardedMonth ?? null : null,
+      degreeAwardedMonth: degree === "last_12_months" ? `${month}-01` : degree === "relevant" ? profile?.degreeAwardedMonth ?? null : null,
       registrationBody: orNull(f.get("registrationBody")), registrationNumber: orNull(f.get("registrationNumber")), registrationStatus: orNull(f.get("registrationStatus")),
       locationKind: where, currentStamp: where === "ireland" ? orNull(f.get("currentStamp")) : null,
     };

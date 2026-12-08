@@ -144,6 +144,38 @@ describe("description tests (R08)", () => {
     expect(occupation("Architect", "a house")).toEqual(m("2431", "yes", "medium"));
   });
 
+  // JI2 (8 December 2026): building words in the advert settle an architect as 2431 before the IT test; IT architects keep 2135.
+  it("JI2: job 928 'Executive Architect' with Revit and BIM and 'software' is 2431, not 2135", () => {
+    const advert = "Have excellent Autodesk Revit skills (or similar parametric 3d drafting software) and a strong understanding of BIM (Building Information Modelling)";
+    expect(occupation("Executive Architect", advert)).toEqual(m("2431", "yes", "medium"));
+    expect(occupation("Executive Architect", "")).toEqual(m("2431", "yes", "medium"));
+  });
+
+  it.each([
+    ["Solutions Architect", "Design cloud software for our construction clients, building sites and civil works, python, planning and building teams"],
+    ["Cloud Architect", "AWS and Azure software, a revitalised platform, bimodal IT"], // "revit" and "bim" inside longer words do not count
+    ["Architect", "Python software for our construction clients, building sites and civil works, planning and building teams, a revitalised bimodal platform"], // the only one of the three that goes through AMBIG-ARCH
+  ])("JI2: %j stays 2135 (no whole building word in the advert)", (title, description) => {
+    expect(occupation(title, description).occupationCode).toBe("2135");
+  });
+
+  it("JI2: job 737 'Professor in Cancer Nursing' and nursing lecturers are higher education, 2311", () => {
+    for (const t of ["Professor in Cancer Nursing, Permanent, 1FTE, Joint appointment with Saolta University Health Care", "Lecturer in Adult Nursing", "Assistant Professor in Nursing", "Lectureship in Nursing"]) {
+      expect(occupation(t, ""), t).toEqual(m("2311", "yes", "medium"));
+    }
+    expect(suggestCodes("Lecturer in Nursing")).toEqual(["2311", "2231"]);
+  });
+
+  it.each([
+    ["Registered Nurse", m("2231", "yes", "high")],
+    ["Clinical Nurse Specialist", m("2231", "yes", "high")],
+    ["Nurse Tutor", m("2231", "yes", "high")], // a hospital post, not a university one: kept as the Python has it
+    ["Nurse Practice Development Co-ordinator", m("2231", "yes", "high")],
+    ["Clinical Nurse Manager, Nursing Practice", m("2231", "yes", "high")],
+  ])("JI2 keeps %j", (title, want) => {
+    expect(occupation(title, "")).toEqual(want);
+  });
+
   it("generic titles with 'engineer': 212x/213x, or the queue label for field service types", () => {
     expect(occupation("Engineer", "")).toEqual(m("212x/213x", "yes", "medium"));
     expect(occupation("Engineer in Test", "")).toEqual(m("212x/213x", "yes", "medium"));
@@ -363,6 +395,8 @@ describe("hostile input", () => {
     ["1 MB title of 'fund accounting associate '", "fund accounting associate ".repeat(MB / 26), ""],
     ["1 MB title of 'health and safety auditor '", "health and safety auditor ".repeat(MB / 26), ""],
     ["1 MB title of 'fp & a risk analyst '", "fp & a risk analyst ".repeat(MB / 20), ""],
+    ["1 MB description of 'planning building revit ' and IT words, architect", "Architect", "software planning building revit bim ".repeat(MB / 36)],
+    ["1 MB title of 'professor nursing '", "professor nursing ".repeat(MB / 18), ""],
     ["empty strings", "", ""],
     ["lone surrogates", "𐀀\ud800 Engineer", "\udfff".repeat(5000)],
   ];

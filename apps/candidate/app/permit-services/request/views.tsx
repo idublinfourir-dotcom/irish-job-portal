@@ -2,7 +2,7 @@
 // form.tsx. Decisions replacing the frame's wording: no service kind, no employer email, no save for later (#287, L24), the upload note says 4 MB (the route's
 // limit) and the 30 day rule (#99), and an agency or employer is sent to the employer portal (this form is the candidate's request).
 import type { FormEvent, ReactNode } from "react";
-import { A, Breadcrumb, Button, Checkbox, Icon, Input, Notice, Pill, Select, type IconName } from "@portal/ui";
+import { A, Breadcrumb, Button, Checkbox, Icon, Input, MonthField, Notice, Pill, Select, type IconName } from "@portal/ui";
 import { wrap } from "../../jobs/parts";
 import { ClosedNotice } from "../landing";
 
@@ -111,7 +111,7 @@ export function RequestView({ who, onWho, occupations, job, degree, onDegree, no
                   </div>
                 </fieldset>
                 <div className="grid gap-5 sm:grid-cols-3">
-                  {degree === "yes" && <Input label="Month the degree was awarded" name="degreeAwardMonth" type="month" help="Optional." />}
+                  {degree === "yes" && <MonthField label="Month the degree was awarded" name="degreeAwardMonth" help="Optional." />}
                   <Input label="Contract length in months" name="contractMonths" inputMode="numeric" pattern="[0-9]{1,3}" title="Whole months, or leave empty for a permanent job" help="Leave empty if permanent." defaultValue={job?.contractMonths ?? undefined} />
                   <Input label="Hours a week" name="weeklyHours" inputMode="decimal" pattern="[0-9]{1,2}(\.[0-9]{1,2})?" title="For example 39" help="Optional. We assume 39." />
                 </div>

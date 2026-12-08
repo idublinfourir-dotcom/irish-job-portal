@@ -8,7 +8,6 @@ import CandidateLayout, { generateMetadata as candidateMeta } from "./candidate/
 import PortalLayout, { metadata as portalMeta } from "./portal/app/layout";
 import { metadata as adminMeta } from "./admin/app/layout";
 
-vi.mock("next/headers", () => ({ headers: async () => new Headers() })); // portal and admin read proxy.ts's nonce (apps/csp-nonce.test.tsx tries it)
 vi.mock("next/font/google", () => ({
   Outfit: () => ({ variable: "outfit-var" }),
   DM_Sans: () => ({ variable: "dm-sans-var" }),

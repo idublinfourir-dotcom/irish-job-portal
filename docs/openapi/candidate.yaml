@@ -135,13 +135,14 @@ components:
         payScaleLine: { type: [string, 'null'], description: 'When payGrade is a grade code of the public pay scales in force (#269): "Pay scale for this grade: EUR X to Y" (placeholder wording). Null otherwise.', example: null }
     PublicJobList:
       type: object
-      required: [jobs, next, previous, count, signInForMore]
+      required: [jobs, next, previous, count, signInForMore, byAdvert]
       properties:
         jobs: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/JobCard' } }
         next: { type: [string, 'null'], description: Token for the next page (always null for a visitor). }
         previous: { type: [string, 'null'], description: Token for the page before (with `before=`). }
         count: { $ref: '#/components/schemas/Count' }
         signInForMore: { type: boolean, description: True when a visitor was shown 6 jobs and more exist. }
+        byAdvert: { type: boolean, description: 'True when no occupation, title or employer matched the keyword `q` and these are jobs whose advert mentions it (SR1). False without a keyword.' }
     PublicScopedJobs:
       type: object
       required: [jobs, next, count, signInForMore]
@@ -681,7 +682,7 @@ paths:
         - { name: sort, in: query, schema: { enum: [sponsor, newest, salary], default: sponsor } }
         - { name: after, in: query, description: Signed in only. Not with `before`., schema: { $ref: '#/components/schemas/Cursor' } }
         - { name: before, in: query, description: Signed in only. Not with `after`., schema: { $ref: '#/components/schemas/Cursor' } }
-        - { name: q, in: query, description: 'Keyword text, trimmed, no control characters.', schema: { type: string, maxLength: 200 } }
+        - { name: q, in: query, description: 'Keyword text, trimmed, no control characters. Matched on the occupation it names (the matcher''s title rules: "doctor" finds every medical practitioner job) or on its words in the title or employer name (no stemming, a word matches as a word start). Only when it names no occupation and nothing matches there, on the advert text with stemming, and `byAdvert` says so (SR1).', schema: { type: string, maxLength: 200 } }
         - { name: occupationCode, in: query, schema: { $ref: '#/components/schemas/OccupationCode' } }
         - { name: sector, in: query, schema: { $ref: '#/components/schemas/Sector' } }
         - { name: county, in: query, schema: { $ref: '#/components/schemas/County' } }
@@ -702,6 +703,7 @@ paths:
                 previous: null
                 count: { n: 1, more: false }
                 signInForMore: false
+                byAdvert: false
         '400': { $ref: '#/components/responses/PublicBadRequest' }
         '401': { $ref: '#/components/responses/SignInForMore' }
         '429': { $ref: '#/components/responses/PublicTooMany' }
