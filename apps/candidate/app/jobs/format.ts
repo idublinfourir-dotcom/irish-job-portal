@@ -105,7 +105,7 @@ export const jobTitleText = (j: { title: string; employerName: string }) => `${j
 /** 120 to 160 characters: what the job is, then fixed lines until it is long enough, then cut. */
 export function jobDescription(j: { title: string; employerName: string; county: string | null; badge: string | null }): string {
   const lead = `${j.title} at ${j.employerName}${j.county ? ` in ${j.county}` : ""}.`;
-  const badge = j.badge === "critical_skills_eligible" ? " Meets the Critical Skills pay rule." : j.badge === "sponsor_confirmed" ? " The employer says it will sponsor a permit." : "";
+  const badge = j.badge === "critical_skills_eligible" ? " Meets the Critical Skills pay rule." : j.badge === "sponsor_confirmed" ? " The employer says it will sponsor a permit." : j.badge === "general_permit_eligible" ? " Open to a General Employment Permit." : "";
   let d = `${lead}${badge} See the pay, our permit check and how to apply.`;
   for (const extra of [" Rules are checked against DETE guidance.", " Free for candidates.", " Jobs are rechecked daily."]) if (d.length < 120) d += extra;
   return d.length > 160 ? `${d.slice(0, 159).trimEnd()}…` : d;

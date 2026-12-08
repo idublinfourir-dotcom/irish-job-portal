@@ -2,6 +2,7 @@
 // without script and the address holds the search. On a phone the panel is the bottom sheet of frame M03, opened by a checkbox and a label (CSS only); from 768 px it is the side panel.
 import type { ReactNode } from "react";
 import { A, Button, CriticalSkillsBadge, Icon, SponsorBadge, cx } from "@portal/ui";
+import { GeneralPermitBadge } from "./parts";
 import { COUNTIES, SECTORS, SORTS, activeFilters, capFirst, euro, queryOf, jobCount, searchHref, type FilterKey, type SearchState, type SectorCounts } from "./format";
 
 export const FORM_ID = "jobs-search";
@@ -101,14 +102,14 @@ const Choice = ({ href, on, children }: { href: string; on: boolean; children: R
 export function FilterPills({ state, sectorCounts }: { state: SearchState; sectorCounts?: Counts }) {
   const f = state.filters;
   const to = (k: FilterKey, v?: string) => searchHref({ ...state, filters: { ...f, [k]: v } });
-  const badge = { sponsor_confirmed: "Sponsor confirmed", critical_skills_eligible: "Critical Skills eligible" }[f.badge ?? ""];
+  const badge = { sponsor_confirmed: "Sponsor confirmed", critical_skills_eligible: "Critical Skills eligible", general_permit_eligible: "General permit eligible" }[f.badge ?? ""];
   const sector = SECTORS.find((s) => s === f.sector);
   const county = COUNTIES.find((c) => c === f.county);
   const from = f.salaryMin && /^[0-9]{1,7}$/.test(f.salaryMin) ? Number(f.salaryMin) : null;
   const sort = SORTS.find(([v]) => v === (state.sort ?? "sponsor")) ?? SORTS[0];
   // The salary form sends the rest of the search along: only values the read accepts (a bad one is never echoed into the page).
   const fine = (k: string, v: string) => k === "q" || (k === "occupationCode" && /^[0-9]{4}$/.test(v)) || (k === "sector" && SECTORS.some((x) => x === v)) || (k === "county" && COUNTIES.some((x) => x === v))
-    || (k === "badge" && ["sponsor_confirmed", "critical_skills_eligible"].includes(v)) || (k === "postedWithin" && POSTED.some(([x]) => x === v)) || (k === "salaryStated" && v === "true") || (k === "sort" && SORTS.some(([x]) => x === v));
+    || (k === "badge" && ["sponsor_confirmed", "critical_skills_eligible", "general_permit_eligible"].includes(v)) || (k === "postedWithin" && POSTED.some(([x]) => x === v)) || (k === "salaryStated" && v === "true") || (k === "sort" && SORTS.some(([x]) => x === v));
   const keep = [...queryOf({ ...state, filters: { ...f, salaryMin: undefined } }).entries()].filter(([k, v]) => fine(k, v));
   return (
     <>
@@ -116,6 +117,7 @@ export function FilterPills({ state, sectorCounts }: { state: SearchState; secto
         <Choice href={to("badge")} on={!badge}>Any</Choice>
         <Choice href={to("badge", "sponsor_confirmed")} on={f.badge === "sponsor_confirmed"}>Sponsor confirmed</Choice>
         <Choice href={to("badge", "critical_skills_eligible")} on={f.badge === "critical_skills_eligible"}>Critical Skills eligible</Choice>
+        <Choice href={to("badge", "general_permit_eligible")} on={f.badge === "general_permit_eligible"}>General permit eligible</Choice>
       </PillMenu>
       <PillMenu set={!!sector} label={`Sector: ${sector ? capFirst(sector) : "any"}`}>
         <Choice href={to("sector")} on={!sector}>Any sector</Choice>
@@ -193,6 +195,7 @@ export function FilterPanel({ state, sectorCounts, sheet }: { state: SearchState
             <Opt type="radio" name="badge" value="" checked={!f.badge}>Any</Opt>
             <Opt type="radio" name="badge" value="sponsor_confirmed" checked={f.badge === "sponsor_confirmed"}><SponsorBadge /></Opt>
             <Opt type="radio" name="badge" value="critical_skills_eligible" checked={f.badge === "critical_skills_eligible"}><CriticalSkillsBadge /></Opt>
+            <Opt type="radio" name="badge" value="general_permit_eligible" checked={f.badge === "general_permit_eligible"}><GeneralPermitBadge /></Opt>
           </Group>
           {!sheet && (
             <Group title="Sector">

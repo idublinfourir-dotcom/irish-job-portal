@@ -8,11 +8,11 @@ import { A, Breadcrumb, CriticalSkillsBadge, Icon, Pill, SponsorBadge, type Icon
 import { companyPath, staticPath } from "../../lib/paths";
 import { TileCard, type CardJob } from "./card";
 import { DegreeBox } from "./degree-box";
-import { HSE_ENTRY, publicPayTier, type PublicPayCandidates } from "@portal/rules";
+import { HSE_ENTRY, chefException, publicPayTier, type PublicPayCandidates } from "@portal/rules";
 import { criticalSkillsResult, generalResult, type DegreeChoice, type DegreeResult, type Pay } from "./degree";
 import { JobActions, ReportJob, SaveButton } from "./client";
 import { ago, capFirst, contractText, euro, permitFeeLabel } from "./format";
-import { BySignIn, ForCandidate, Hl, Join, Logo, wrap } from "./parts";
+import { BySignIn, ForCandidate, GeneralPermitBadge, Hl, Join, Logo, wrap } from "./parts";
 
 /** Launch B: applying on the site is behind the flag (D72, D78). Off: a job whose route is `on_site` shows no apply button. */
 export const LAUNCH_B_APPLY = false;
@@ -160,6 +160,7 @@ function Head({ job, now, result }: { job: JobPage; now: Date; result: DegreeRes
   const badges = (
     <>
       {job.badge === "critical_skills_eligible" && <CriticalSkillsBadge />}
+      {job.badge === "general_permit_eligible" && <GeneralPermitBadge />}
       {job.badge === "sponsor_confirmed" && <SponsorBadge />}
       {job.quotaFull && <Pill tone="peach" className="min-h-0 px-3 py-[5px] text-[13px] font-semibold">Permit quota full</Pill>}
     </>
@@ -222,6 +223,20 @@ function Head({ job, now, result }: { job: JobPage; now: Date; result: DegreeRes
   );
 }
 
+/** The lines of a General chef job (CH1): the permit, the worker's years from the role in the title (only read, never shown raw), no fast food, the General minimum and the employer's own test. */
+export function generalChefNotes(job: Pick<JobPage, "title" | "badge" | "permitType" | "minimums">): [IconName, string][] {
+  const chef = job.badge === "general_permit_eligible" && job.permitType === "general" ? chefException(job.title) : null;
+  if (!chef) return [];
+  const g = job.minimums.general;
+  return [
+    ["file", "This is a General Employment Permit job."],
+    ["briefcase", `You need at least ${chef.years} years' experience as ${/^[aeiou]/.test(chef.role) ? "an" : "a"} ${chef.role}.`],
+    ["warning", "Not for fast food outlets."],
+    ...(g != null ? ([["euro", `The General permit minimum is ${euro(g)} a year.`]] as [IconName, string][]) : []),
+    ["info", "The employer must also meet the General permit's own conditions, including the labour market test."],
+  ];
+}
+
 /** The breadcrumb of the page, also its markup. */
 export const jobCrumbs = (job: { title: string; sector: string | null }) => [{ label: "Find a job", href: "/jobs" }, ...(job.sector ? [{ label: capFirst(job.sector), href: `/jobs?sector=${encodeURIComponent(job.sector)}` }] : []), { label: job.title }];
 
@@ -237,6 +252,7 @@ export function JobView({ job, now, path, similar }: JobViewProps) {
   const notes: [IconName, string][] = [
     ...(cs ? ([["calendar", `Critical Skills permit needs a job offer of at least ${years}.`]] as [IconName, string][]) : []),
     ...(cs ? ([["degree", `Needs a relevant degree${job.registration?.degreeNote ? ` (${job.registration.degreeNote})` : ""}${m.nonList !== null ? `, or a salary of ${euro(m.nonList)} or more` : ""}.`]] as [IconName, string][]) : []),
+    ...generalChefNotes(job),
     ...(job.condition ? ([["briefcase", job.condition]] as [IconName, string][]) : []),
   ];
   const dark = cs;

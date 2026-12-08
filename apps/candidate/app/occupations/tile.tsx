@@ -5,7 +5,7 @@ import { companyPath, jobPath } from "../../lib/paths";
 import { SaveButton } from "../jobs/client";
 import { salaryText, whenLine, type CardJob } from "../jobs/card";
 import { contractText, loginHref } from "../jobs/format";
-import { BySignIn, Logo } from "../jobs/parts";
+import { BySignIn, GeneralPermitBadge, Logo } from "../jobs/parts";
 
 const VIEW = "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-pill bg-lilac-soft px-5 text-small font-semibold text-deep-green no-underline hover:bg-lilac";
 
@@ -33,6 +33,7 @@ export function OccupationTile({ job, now, signedIn, saved, path }: { job: CardJ
       {(job.badge || job.permitHistory === "first_time" || job.quotaFull) && (
         <p className="flex flex-wrap items-center gap-2">
           {job.badge === "critical_skills_eligible" && <CriticalSkillsBadge />}
+          {job.badge === "general_permit_eligible" && <GeneralPermitBadge />}
           {job.badge === "sponsor_confirmed" && <SponsorBadge />}
           {job.permitHistory === "first_time" && <Pill tone="peach" className="min-h-0 px-3 py-[5px] text-[13px] font-semibold">First-time sponsor</Pill>}
           {job.quotaFull && <Pill tone="peach" className="min-h-0 px-3 py-[5px] text-[13px] font-semibold">Permit quota full</Pill>}

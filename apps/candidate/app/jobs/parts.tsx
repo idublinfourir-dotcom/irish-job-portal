@@ -24,6 +24,16 @@ export function Dot({ icon = "up-right", tone = "green" }: { icon?: IconName; to
   return <span aria-hidden="true" className={`inline-grid size-[0.72em] place-items-center rounded-pill align-[0.05em] ${c}`}><Icon name={icon} size={18} /></span>;
 }
 
+/** The badge of a General permit job (CH1: a chef in DETE's exception roles). Outlined in the deep green, not the Critical Skills mint, so the two never look alike. */
+export function GeneralPermitBadge() {
+  return (
+    <span data-badge="general" className="inline-flex items-center gap-1.5 rounded-pill border-[1.5px] border-deep-green bg-white px-3 py-[5px] text-[13px] font-semibold text-deep-green">
+      <Icon name="briefcase" size={15} />
+      General permit eligible
+    </span>
+  );
+}
+
 /** The employer's logo, or its initials on a white disc when it has none. No photo ships (NS6); a logo is the employer's own file. */
 export function Logo({ name, url, className = "size-12" }: { name: string; url?: string | null; className?: string }) {
   return (

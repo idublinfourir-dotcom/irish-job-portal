@@ -46,11 +46,11 @@ describe("job alerts (A05)", () => {
     const out = clean(h(<AlertsView alerts={[alert({})]} occupations={occ} edit={null} now={NOW} />));
     expect(out).toContain("Fake nurse, Cork");
     expect(out).toContain("From €32,691");
-    expect(out).toContain("Both badges");
+    expect(out).toContain("Any badge");
     expect(out).toContain('href="/account/alerts?edit=31#new-alert"');
     for (const name of ["occupationCode", "sector", "county", "salaryMin", "badge", "frequency"]) expect(out).toContain(`name="${name}"`);
     expect(out.match(/<select/g)).toHaveLength(3); // one occupation, one sector, one county
-    expect(out.match(/name="badge"/g)).toHaveLength(3);
+    expect(out.match(/name="badge"/g)).toHaveLength(4); // any, Sponsor, Critical Skills, General
     expect(out).toContain("New alert");
   });
   it("edit fills the form; a missing alert says so", async () => {

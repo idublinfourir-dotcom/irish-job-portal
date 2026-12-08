@@ -26,6 +26,10 @@ export type EligibilityResult = { qualifies: boolean; reason: EligibilityReason;
 export class BadEligibilityInput extends Error {}
 
 const eur = (n: number) => `€${n.toLocaleString("en-IE", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2 })}`;
+/** Chefs: DETE's Ineligible entry for 5434 has an exception (CH1, chef.ts), so "Ineligible" alone would contradict a General chef job. */
+export const CHEF_CODE = "5434";
+export const chefExceptionLine = (general?: number | null) =>
+  `Chefs have an exception: an executive, head or sous chef with 5 years' experience, or a chef de partie or commis chef with 2 years' experience, can get a General Employment Permit at an establishment that is not a fast food outlet${general ? ` (minimum ${eur(general)} a year)` : ""}.`;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /** Whole months from the award month to `now`. Negative: the award month is still ahead. */
@@ -58,7 +62,7 @@ export function checkEligibility(
   // ponytail: 2229 is on both lists (orthoptists listed, other therapists ineligible); like listAnswer in admin-queue, the Critical Skills entry wins.
   const onList = lists.some((e) => e.code === code && e.list === "critical-skills");
   if (!onList && lists.some((e) => e.code === code && e.list === "ineligible"))
-    return done(false, "ineligible", null, "This occupation is on the Ineligible list, so it cannot get a Critical Skills permit.");
+    return done(false, "ineligible", null, `This occupation is on the Ineligible list, so it cannot get a Critical Skills permit.${code === CHEF_CODE ? ` ${chefExceptionLine(m.general)}` : ""}`);
   if (contractMonths !== null && contractMonths < m.minContractMonths)
     return done(false, "contract_too_short", null, `A Critical Skills permit needs a contract of at least ${m.minContractMonths} months. A shorter one goes to a General permit.`);
 
