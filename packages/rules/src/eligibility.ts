@@ -1,5 +1,6 @@
 // The eligibility checker (#94, #223): a pure function from a person's or an offer's facts to "qualifies or not, which minimum, why".
 // Built on the same numbers as the badges: the rules snapshot (#229), its minimums and its Critical Skills / Ineligible lists. The caller passes it.
+import { GENERAL_EXCEPTION_CODES } from "./general-exceptions";
 import { isSoc2010 } from "./soc";
 import { generalMinimum, type Minimums } from "./snapshot";
 import { minimumForHours, standingLine } from "./thresholds";
@@ -36,6 +37,26 @@ export const careLine = (m: Pick<Minimums, "general" | "generalLower" | "general
   const min = generalMinimum(CARE_CODE, m);
   return `Care workers have another route: a health care assistant, care worker or home carer can get a General Employment Permit${min ? ` with pay of ${eur(min)} a year or more (on a ${m.standardWeekHours}-hour week)` : ""}, when the employer is not a private household.`;
 };
+/**
+ * CH2: the trades DETE excepts from its Ineligible list have a General route (general-exceptions.ts), so "Ineligible" alone would contradict a General trade job.
+ * DETE's own exception words (packages/fetcher/data/occupation-lists.json), the drivers' licence sentence cut after "equivalent category"; every CNC code but 8111 reads the default.
+ */
+const TRADE_WORDS: Record<string, string> = {
+  "8211": "heavy goods vehicle drivers who have a category CE or C1E driving licence, or an equivalent category",
+  "8213": "bus and coach drivers who have a category D, DE, D1 or D1E driving licence, or an equivalent category",
+  "9111": "dairy farm assistants, and of pig farm assistants",
+  "8111": "Computer Numerical Control Operative, Meat processor operative, Seafood Operative",
+  "5319": "Plastic Lining Technicians, Steel Fixers, Fencing Operators / Erectors, Curtain Wallers",
+  "5433": "fish filleter",
+  "9119": "horticulture worker",
+  "8229": "Concrete Pump Operator",
+};
+export const tradeExceptionLine = (code: string, m: Pick<Minimums, "general" | "generalLower">): string | null => {
+  if (!GENERAL_EXCEPTION_CODES.includes(code)) return null;
+  const g = m.general == null ? null : eur(m.general), l = m.general == null || m.generalLower == null ? null : eur(m.generalLower);
+  const min = code === "9119" ? (l ? ` (minimum ${l} a year)` : "") : g ? ` (minimum ${g} a year${code === "8111" && l ? `, ${l} for a meat processor operative` : ""})` : "";
+  return `DETE's entry names an exception ("with the exception of ${TRADE_WORDS[code] ?? "Computer Numerical Control Operative"}"): a job in it can get a General Employment Permit${min}.`;
+};
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /** Whole months from the award month to `now`. Negative: the award month is still ahead. */
@@ -68,7 +89,7 @@ export function checkEligibility(
   // ponytail: 2229 is on both lists (orthoptists listed, other therapists ineligible); like listAnswer in admin-queue, the Critical Skills entry wins.
   const onList = lists.some((e) => e.code === code && e.list === "critical-skills");
   if (!onList && lists.some((e) => e.code === code && e.list === "ineligible"))
-    return done(false, "ineligible", null, `This occupation is on the Ineligible list, so it cannot get a Critical Skills permit.${code === CHEF_CODE ? ` ${chefExceptionLine(m.general)}` : ""}`);
+    return done(false, "ineligible", null, `This occupation is on the Ineligible list, so it cannot get a Critical Skills permit.${code === CHEF_CODE ? ` ${chefExceptionLine(m.general)}` : tradeExceptionLine(code, m) ? ` ${tradeExceptionLine(code, m)}` : ""}`);
   if (contractMonths !== null && contractMonths < m.minContractMonths)
     return done(false, "contract_too_short", null, `A Critical Skills permit needs a contract of at least ${m.minContractMonths} months. A shorter one goes to a General permit.`);
 

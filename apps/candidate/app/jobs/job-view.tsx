@@ -8,7 +8,7 @@ import { A, Breadcrumb, CriticalSkillsBadge, Icon, Pill, SponsorBadge, type Icon
 import { companyPath, staticPath } from "../../lib/paths";
 import { TileCard, type CardJob } from "./card";
 import { DegreeBox } from "./degree-box";
-import { CARE_CODE, HSE_ENTRY, careRole, chefException, publicPayTier, type PublicPayCandidates } from "@portal/rules";
+import { CARE_CODE, HSE_ENTRY, careRole, chefException, generalException, publicPayTier, type PublicPayCandidates } from "@portal/rules";
 import { criticalSkillsResult, generalMinimumOf, generalResult, type DegreeChoice, type DegreeResult, type Pay } from "./degree";
 import { JobActions, ReportJob, SaveButton } from "./client";
 import { ago, capFirst, contractText, euro, permitFeeLabel } from "./format";
@@ -50,7 +50,7 @@ const HSE_ONLY: PublicPayCandidates = new Map([[HSE_ENTRY, 1]]);
 const payOf = (job: JobPage): Pay => ({ passRoute: job.passRoute, salaryLow: job.salaryLow, salaryHigh: job.salaryHigh, hse: publicPayTier(job.employerName, HSE_ONLY) === 1 });
 export function resultOf(job: JobPage, degree: DegreeChoice): DegreeResult | null {
   const pay = payOf(job);
-  return job.permitType === "critical_skills" ? criticalSkillsResult(degree, job.minimums, pay) : generalResult(job.minimums, job.occupationCode, pay);
+  return job.permitType === "critical_skills" ? criticalSkillsResult(degree, job.minimums, pay) : generalResult(job.minimums, job.occupationCode, pay, job.badge === "general_permit_eligible" ? job.title : undefined);
 }
 
 /** The pay in the states of frame C08: stated, big company (not stated), public pay scale, a range that crosses the minimum. */
@@ -226,7 +226,8 @@ function Head({ job, now, result }: { job: JobPage; now: Date; result: DegreeRes
 /**
  * The lines of a General job by its code (GENERAL_ROUTES in @portal/rules): the permit, what DETE asks of the worker, where the job may not be, the code's General
  * minimum and the employer's own test. CH1 chefs: the years from the role in the title (only read, never shown raw), no fast food. CH2 care workers: the lower
- * minimum on its week, the QQI Level 5 DETE expects by the renewal, no private household.
+ * minimum on its week, the QQI Level 5 DETE expects by the renewal, no private household. CH2 trades: the exception DETE names, its conditions (the driver licence)
+ * and the minimum from the title.
  */
 export function generalNotes(job: Pick<JobPage, "title" | "badge" | "permitType" | "minimums" | "occupationCode">): [IconName, string][] {
   if (job.badge !== "general_permit_eligible" || job.permitType !== "general") return [];
@@ -238,6 +239,17 @@ export function generalNotes(job: Pick<JobPage, "title" | "badge" | "permitType"
       ...(min != null ? ([["euro", `The General permit minimum for care work is ${euro(min)} a year, on a ${m.standardWeekHours}-hour week.`]] as [IconName, string][]) : []),
       ["degree", "To renew the permit after 2 years working in Ireland, DETE expects a relevant QQI Level 5 qualification."],
       ["warning", "Not for work in a private household."],
+      test,
+    ];
+  }
+  const trade = job.occupationCode ? generalException(job.occupationCode, job.title, null) : null;
+  if (trade) {
+    const min = generalMinimumOf(m, job.occupationCode, job.title);
+    return [
+      ["file", "This is a General Employment Permit job."],
+      ["briefcase", `DETE's Ineligible list makes an exception for this job: ${trade.label}.`],
+      ...trade.conditions.map((c): [IconName, string] => ["warning", c]),
+      ...(min != null ? ([["euro", `The General permit minimum for this job is ${euro(min)} a year, on a ${m.standardWeekHours}-hour week.`]] as [IconName, string][]) : []),
       test,
     ];
   }

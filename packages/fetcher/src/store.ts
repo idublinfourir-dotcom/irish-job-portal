@@ -137,7 +137,8 @@ export async function generalBadgeReady(db: Db): Promise<boolean> {
  * #93: works out every live fetched job's pay route again from its stored employer and pay under the rules in force, so a raised minimum, a name off the big-company
  * list or the HSE switch off (#261) counts this night though the advert's text is the same. #305: its stored occupation code must also pass the list check
  * (`listCheck`), so a code taken off the Critical Skills list closes its jobs this night too. CH1, CH2: a General job is checked on its own route instead (`generalRoute`:
- * code, title role, agency name, the code's General minimum and quota, and the fast-food or private household words of its employer name and title). No model is asked.
+ * code, title role, agency name, the job's General minimum (per title for a trade) and quota, and the fast-food or private household words of its employer name
+ * and title; a trade driver's licence is in the text, so it is not read here). No model is asked.
  * ponytail: pay, employer and the code's list. A contract length, a title taken off inside a code, the words of the advert text (the text is not read here) and any
  * loosened rule, reach a job when its advert changes.
  */

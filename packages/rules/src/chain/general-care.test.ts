@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { careRole, privateHouseholdWord } from "../care";
 import { HSE_ENTRY } from "../employers";
+import { GENERAL_EXCEPTION_CODES } from "../general-exceptions";
 import { CHAIN_RULES_V1, type Minimums } from "../snapshot";
 import { assess, GENERAL_ROUTES, generalJob, generalRoute, type AdvertInput, type ChainData } from "./assess";
 
@@ -19,7 +20,8 @@ const PASS = { stage: "PASS (General permit care, salary stated)", bucket: "stat
 const REFUSED_6 = { stage: "6 not on Critical Skills list", bucket: "rejected", permit: "critical_skills" } as const;
 
 describe("the route table", () => {
-  it("has one row a code: chefs and care workers", () => expect(Object.keys(GENERAL_ROUTES).sort()).toEqual(["5434", "6145"]));
+  // CH2 trades add one row a code generalException answers for (general-trades.test.ts)
+  it("has one row a code: chefs and care workers, then the trades", () => expect(Object.keys(GENERAL_ROUTES).filter((c) => !GENERAL_EXCEPTION_CODES.includes(c)).sort()).toEqual(["5434", "6145"]));
 });
 
 describe("careRole: the roles DETE names for 6145", () => {

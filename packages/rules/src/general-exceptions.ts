@@ -54,17 +54,23 @@ const NAMED: [string, RegExp, string, "standard" | "lower"][] = [
   ["8229", /\bconcrete\s+pump\s+operat(or|ive)s?\b/, "concrete pump operator", "standard"],
 ];
 
-/** The DETE exception a job falls under, with the worker-side conditions, or null when the advert does not show one. `code` is the matcher's four-digit code. */
-export function generalException(code: string, title: string, description: string): GeneralException | null {
-  const t = (title ?? "").slice(0, TITLE_MAX).toLowerCase();
+/** The codes `generalException` can answer for (the route table has one row each). */
+export const GENERAL_EXCEPTION_CODES: readonly string[] = [...new Set(["8211", "8213", "9111", ...CNC_CODES, ...NAMED.map(([c]) => c)])];
+
+/**
+ * The DETE exception a job falls under, with the worker-side conditions, or null when the advert does not show one. `code` is the matcher's four-digit code.
+ * `description` null: the advert text is not known (the nightly recheck), so the title alone is read and the driver licence is not tested.
+ */
+export function generalException(code: string, title: string, description: string | null): GeneralException | null {
+  const t = (title ?? "").slice(0, TITLE_MAX).toLowerCase(), textKnown = description !== null;
   const text = `${t}\n${(description ?? "").slice(0, TEXT_MAX).toLowerCase()}`;
   const ok = (label: string, minimum: "standard" | "lower" = "standard", conditions: string[] = []) => ({ label, minimum, conditions });
   if (code === "8211") {
-    if (NOT_WORKER.test(t) || !HGV_TITLE.test(t) || !licenceShown(LICENCE_CE, text)) return null;
+    if (NOT_WORKER.test(t) || !HGV_TITLE.test(t) || (textKnown && !licenceShown(LICENCE_CE, text))) return null;
     return ok("heavy goods vehicle driver with a CE or C1E licence", "standard", ["You need a category C+E or C1E driving licence."]);
   }
   if (code === "8213") {
-    if (NOT_WORKER.test(t) || !BUS_TITLE.test(t) || !licenceShown(LICENCE_D, text)) return null;
+    if (NOT_WORKER.test(t) || !BUS_TITLE.test(t) || (textKnown && !licenceShown(LICENCE_D, text))) return null;
     return ok("bus or coach driver with a D, DE, D1 or D1E licence", "standard", ["You need a category D, DE, D1 or D1E driving licence."]);
   }
   if (code === "9111") return FARM.test(t) && !NOT_WORKER.test(t) ? ok("dairy or pig farm assistant") : null;
