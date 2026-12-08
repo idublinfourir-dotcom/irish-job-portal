@@ -1,7 +1,7 @@
 // The decision chain: one advert in, one assessment out. Python: prototype/classify.py:194-231 (`run`) and
 // prototype/step0/run_day.py:86-127 (`assess`), sector at run_day.py:56-76. The order the rules run in IS the behaviour.
 import { careRole, privateHouseholdWord } from "../care";
-import { chefException, fastFoodWord } from "../chef";
+import { agencyWord, chefException, fastFoodWord } from "../chef";
 import { isAgencyName, isBigCompany, cleanEmployerName, publicPayTier, type PublicPayCandidates } from "../employers";
 import { checkIrishEmployer, locationIsIrelandOnly, postBasedElsewhere } from "../irish";
 import {
@@ -32,6 +32,8 @@ export type AdvertInput = {
   url?: string;
   employmentType?: string | null;
   salaryBox?: string | null;
+  /** The advertiser's description of its business, where the board gives one (JobsIreland). Read by the General route only; not in the content hash. */
+  about?: string | null;
 };
 
 /** The occupation matcher, same shape as `Matcher` in `@portal/matcher` (copied for the same reason). */
@@ -144,9 +146,9 @@ export const PERMIT_BADGE = { critical_skills: "critical_skills_eligible", gener
 
 /**
  * The General permit routes of fetched jobs, one row a code (CH1 chefs, CH2 care workers): the pass stage, the title test of the roles DETE names, and the
- * test of where the job may not be (a word found means refused), read from the employer name, title and advert text.
+ * test of where the job may not be (a word found means refused), read from the employer name, title, advert text and the advertiser's description (`about`).
  */
-export const GENERAL_ROUTES: Readonly<Record<string, { pass: Stage; role: (title: string) => boolean; notAt: (employer: string, title: string, description: string) => string | null }>> = {
+export const GENERAL_ROUTES: Readonly<Record<string, { pass: Stage; role: (title: string) => boolean; notAt: (employer: string, title: string, description: string, about?: string) => string | null }>> = {
   "5434": { pass: "PASS (General permit chef, salary stated)", role: (t) => chefException(t) !== null, notAt: fastFoodWord },
   "6145": { pass: "PASS (General permit care, salary stated)", role: careRole, notAt: privateHouseholdWord },
 };
@@ -275,7 +277,9 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
     const m = await data.matcher(title, description);
     out.occupationCode = m.occupationCode;
     out.occupationConfidence = m.confidence;
-    general = m.onCriticalSkillsList === "no" && generalJob(m.occupationCode, title, employer, data.minimums) && GENERAL_ROUTES[m.occupationCode!]!.notAt(employer, title, description) === null;
+    // e549b7b: the advertiser's own description (`about`) is read too, and a recruitment firm describing itself is not the employer
+    const about = advert.about ?? "";
+    general = m.onCriticalSkillsList === "no" && generalJob(m.occupationCode, title, employer, data.minimums) && GENERAL_ROUTES[m.occupationCode!]!.notAt(employer, title, description, about) === null && agencyWord(about) === null;
     if (m.confidence === "none") stage = "5 occupation not recognised";
     else if (m.onCriticalSkillsList === "no" && !general) stage = "6 not on Critical Skills list";
     else if (m.confidence === "low") stage = "5 unsure occupation (admin queue)";

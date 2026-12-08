@@ -22,8 +22,8 @@ const HOUSEHOLD =
   /\b(private\s+(house|household|home|residence|family)s?|domestic\s+(worker|employ(er|ment))s?|au\s*pairs?|nann(y|ies)|(my|our|her|his|their)\s+(elderly\s+)?(mother|father|mum|mom|dad|husband|wife|son|daughter|parents?|grand(mother|father|parents?)|aunt|uncle|brother|sister))\b/i;
 const LIVE_IN = /\blive[- ]?in\b/i;
 
-/** Why this care job may be for a private household (the phrase found in the employer name, title or advert text, the first 30,000 characters), or null. */
-export function privateHouseholdWord(employer: string, title: string, description: string): string | null {
+/** Why this care job may be for a private household (the phrase found in the employer name, title, advertiser's description or advert text), or null. */
+export function privateHouseholdWord(employer: string, title: string, description: string, about = ""): string | null {
   if (!(employer ?? "").trim()) return "no employer name";
-  return (HOUSEHOLD.exec(`${employer}\n${title ?? ""}\n${(description ?? "").slice(0, 30_000)}`) ?? LIVE_IN.exec((title ?? "").slice(0, 300)))?.[0] ?? null;
+  return (HOUSEHOLD.exec(`${employer}\n${title ?? ""}\n${(about ?? "").slice(0, 2000)}\n${(description ?? "").slice(0, 30_000)}`) ?? LIVE_IN.exec((title ?? "").slice(0, 300)))?.[0] ?? null;
 }

@@ -18,6 +18,11 @@ const PASS = { stage: "PASS (General permit chef, salary stated)", bucket: "stat
 const REFUSED_6 = { stage: "6 not on Critical Skills list", bucket: "rejected", permit: "critical_skills" } as const;
 
 describe("the General chef route (CH1)", () => {
+  it("refuses on the advertiser's own description: a takeaway, or a recruitment firm posting for a client (8 Dec hand check)", async () => {
+    expect(await run({ about: "Chinese takeaway shop" })).toMatchObject(REFUSED_6);
+    expect(await run({ about: "Consultory and Recruitment" })).toMatchObject(REFUSED_6);
+    expect(await run({ about: "Hotel" })).toMatchObject(PASS);
+  });
   it("passes each of the five roles at the General minimum, with the General permit", async () => {
     for (const title of ["Head Chef", "Executive Chef", "Sous Chef", "Chef de Cuisine", "Chef de Partie", "Commis Chef"])
       expect(await run({ title }), title).toMatchObject({ ...PASS, salaryLow: 36605, salaryCheck: "pass", contract: null });
