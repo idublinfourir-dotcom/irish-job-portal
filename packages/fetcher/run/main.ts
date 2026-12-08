@@ -22,7 +22,7 @@ const whole = (name: string, fallback: number) => {
 };
 const json = (file: string) => JSON.parse(readFileSync(file, "utf8")) as unknown;
 
-// The rules matcher never fails. Its answer only feeds the rules chain; every badge is then checked by the model (`checkBatch` below).
+// The rules matcher never fails. Its answer only feeds the rules chain; every Critical Skills badge is then checked by the model (`checkBatch` below), a General chef pass is not (CH1, src/run.ts).
 const matcher: FetcherMatcher = async (title, description) => ({ match: await rulesMatcher(title, description), quote: null, modelId: "rules", failure: null });
 
 type Deps = { fetch: typeof fetch; pool: (connectionString: string) => pg.Pool; sleep?: (ms: number) => Promise<void> };
