@@ -31,8 +31,9 @@ export function fastFoodWord(employer: string, title: string, description: strin
   return FAST_FOOD.exec(`${employer ?? ""}\n${title ?? ""}\n${(about ?? "").slice(0, 2000)}\n${(description ?? "").slice(0, 30_000)}`)?.[0] ?? null;
 }
 
-// The advertiser's own words about its business (JobsIreland's company description): a recruitment firm posting for a client is not the employer.
+// The advertiser's name and its own words about its business (JobsIreland's company description): a recruitment, consultancy, immigration or HR firm
+// posting for a client restaurant is not the employer (8 Dec dry run: 20 of 206 live chef jobs came from five such firms).
 // Narrow on purpose: the name test (isAgencyName) is loose ("people", "jobs"), too loose for free text such as "we hire friendly people".
-const AGENCY_ABOUT = /\b(recruitment|recruiting agency|staffing|employment agency|personnel)\b/i;
-/** The word that shows the advertiser describes itself as a recruitment firm, or null. */
-export const agencyWord = (about: string): string | null => AGENCY_ABOUT.exec((about ?? "").slice(0, 2000))?.[0] ?? null;
+const AGENCY_ABOUT = /\b(recruitment|recruiting agency|staffing|employment (placement )?agenc(y|ies)|placement agenc(y|ies)|personnel|consult(ancy|ancies|ants?|ing)|advisory|immigration|talent solutions|hr services|human resources)\b/i;
+/** The word that shows the advertiser is a go-between (from its name and its description), or null. */
+export const agencyWord = (text: string): string | null => AGENCY_ABOUT.exec((text ?? "").slice(0, 2300))?.[0] ?? null;

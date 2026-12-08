@@ -260,7 +260,7 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
     const m = await data.matcher(title, description);
     out.occupationCode = m.occupationCode;
     out.occupationConfidence = m.confidence;
-    general = m.onCriticalSkillsList === "no" && generalChef(m.occupationCode, title, employer, data.minimums) && fastFoodWord(employer, title, description, advert.about ?? "") === null && agencyWord(advert.about ?? "") === null;
+    general = m.onCriticalSkillsList === "no" && generalChef(m.occupationCode, title, employer, data.minimums) && fastFoodWord(employer, title, description, advert.about ?? "") === null && agencyWord(`${employer}\n${advert.about ?? ""}`) === null;
     if (m.confidence === "none") stage = "5 occupation not recognised";
     else if (m.onCriticalSkillsList === "no" && !general) stage = "6 not on Critical Skills list";
     else if (m.confidence === "low") stage = "5 unsure occupation (admin queue)";

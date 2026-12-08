@@ -49,7 +49,9 @@ describe("agencyWord: a recruitment firm describing itself is not the employer (
   it("finds the firm's own words, and leaves ordinary hiring words alone", () => {
     expect(agencyWord("Consultory and Recruitment")).toMatch(/recruitment/i); // 8 Dec hand check: posted a chef job for a client
     expect(agencyWord("Staffing solutions for hotels")).toMatch(/staffing/i);
-    for (const about of ["Restaurant", "Hotel", "We are recruiting passionate people for our kitchen", "Japanese Restaurant", ""]) expect(agencyWord(about), about).toBeNull();
+    // 8 Dec dry run: the five go-between firms among the live chef jobs, by their description or their name
+    for (const t of ["HR Consultancy & Talent Solutions", "Activities of Employment Placement Agencies", "Immigration Services", "Consultancy Services", "MWEDS GLOBAL ADVISORY LIMITED\nConsultancy Services", "EUCONNEKT IMMIGRATION SERVICES LIMITED"]) expect(agencyWord(t), t).not.toBeNull();
+    for (const about of ["Restaurant", "Hotel", "We are recruiting passionate people for our kitchen", "Japanese Restaurant", "The Consulate Bar\nGastro pub", "Hotel and Restaurant", ""]) expect(agencyWord(about), about).toBeNull();
   });
   it("stays fast on huge input", () => {
     const t = performance.now();
