@@ -15,8 +15,10 @@ describe("mapping (pure)", () => {
       id: "jobsireland:jobsireland:0807d31115dd4490b8dd006b013ae956", source: "jobsireland", board: "jobsireland",
       employer: "Monaghan Group of Parishes Ltd.", title: "Meals on Wheels Driver", location: "Castleblayney, Co. Monaghan, Ireland",
       description: expect.stringMatching(/^Hours per week: 19\.5\nPosted: 2026-11-20\nClosing date: 2026-12-20\n\nYour responsibilities will include ordering/),
-      url: "https://jobsireland.ie/search-jobs?jobId=0807d31115dd4490b8dd006b013ae956", employmentType: "Part-time", salaryBox: "",
+      url: "https://jobsireland.ie/search-jobs?jobId=0807d31115dd4490b8dd006b013ae956", employmentType: "Part-time", salaryBox: "", about: "Group of Parishes",
     });
+    // no company description: no `about` key, so every other kind's advert keeps its shape
+    expect(jiAdvert("jobsireland", "x", { ...DETAIL, companyDescription: "" }, TODAY)).not.toHaveProperty("about");
   });
   it("location: city and county, a card with no county, no location, \"N/A\", another country", () => {
     expect(jiLocation(LIST.data[1]!)).toBe("Mayo, Ireland"); // the saved card's city is "N/A"

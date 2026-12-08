@@ -1,6 +1,6 @@
 // The decision chain: one advert in, one assessment out. Python: prototype/classify.py:194-231 (`run`) and
 // prototype/step0/run_day.py:86-127 (`assess`), sector at run_day.py:56-76. The order the rules run in IS the behaviour.
-import { chefException, fastFoodWord } from "../chef";
+import { agencyWord, chefException, fastFoodWord } from "../chef";
 import { isAgencyName, isBigCompany, cleanEmployerName, publicPayTier, type PublicPayCandidates } from "../employers";
 import { checkIrishEmployer, locationIsIrelandOnly, postBasedElsewhere } from "../irish";
 import {
@@ -31,6 +31,8 @@ export type AdvertInput = {
   url?: string;
   employmentType?: string | null;
   salaryBox?: string | null;
+  /** The advertiser's description of its business, where the board gives one (JobsIreland). Read by the General route only; not in the content hash. */
+  about?: string | null;
 };
 
 /** The occupation matcher, same shape as `Matcher` in `@portal/matcher` (copied for the same reason). */
@@ -258,7 +260,7 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
     const m = await data.matcher(title, description);
     out.occupationCode = m.occupationCode;
     out.occupationConfidence = m.confidence;
-    general = m.onCriticalSkillsList === "no" && generalChef(m.occupationCode, title, employer, data.minimums) && fastFoodWord(employer, title, description) === null;
+    general = m.onCriticalSkillsList === "no" && generalChef(m.occupationCode, title, employer, data.minimums) && fastFoodWord(employer, title, description, advert.about ?? "") === null && agencyWord(advert.about ?? "") === null;
     if (m.confidence === "none") stage = "5 occupation not recognised";
     else if (m.onCriticalSkillsList === "no" && !general) stage = "6 not on Critical Skills list";
     else if (m.confidence === "low") stage = "5 unsure occupation (admin queue)";

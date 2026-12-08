@@ -24,9 +24,15 @@ export function chefException(title: string): ChefRole | null {
 // stays refused (a wrong badge costs more than a missed job). Bare "pizza" and "burger" are not here: the dry run found them on ordinary restaurants.
 // ponytail: a keyword list; an outlet that never says what it is passes. Upgrade path: the AI second opinion, or staff review of hospitality jobs.
 const FAST_FOOD =
-  /\b(fast[- ]?food|take-?aways?|drive[- ]?thr(u|ough)|qsr|quick[- ]service|chippers?|kebabs?|mcdonald'?s|burger king|kfc|supermac'?s|eddie rockets?|four star pizza|domino'?s|apache pizza|subway|abrakebabra|papa john'?s)\b/i;
+  /\b(fast[- ]?food|take[- ]?aways?|drive[- ]?thr(u|ough)|qsr|quick[- ]service|chippers?|kebab (shops?|houses?)|food[- ]courts?|forecourts?|kiosks?|deli counters?|hot[- ]food counters?|inside \S+['’]s (supervalu|tesco|dunnes|centra|spar|londis|applegreen|circle k)|inside (supervalu|tesco|dunnes|centra|spar|londis|applegreen|circle k)|mcdonald'?s|burger king|kfc|supermac'?s|eddie rockets?|four star pizza|domino'?s|apache pizza|subway|abrakebabra|papa john'?s)\b/i;
 
 /** The fast-food word found in the employer name, title or advert text (the first 30,000 characters), or null. */
-export function fastFoodWord(employer: string, title: string, description: string): string | null {
-  return FAST_FOOD.exec(`${employer ?? ""}\n${title ?? ""}\n${(description ?? "").slice(0, 30_000)}`)?.[0] ?? null;
+export function fastFoodWord(employer: string, title: string, description: string, about = ""): string | null {
+  return FAST_FOOD.exec(`${employer ?? ""}\n${title ?? ""}\n${(about ?? "").slice(0, 2000)}\n${(description ?? "").slice(0, 30_000)}`)?.[0] ?? null;
 }
+
+// The advertiser's own words about its business (JobsIreland's company description): a recruitment firm posting for a client is not the employer.
+// Narrow on purpose: the name test (isAgencyName) is loose ("people", "jobs"), too loose for free text such as "we hire friendly people".
+const AGENCY_ABOUT = /\b(recruitment|recruiting agency|staffing|employment agency|personnel)\b/i;
+/** The word that shows the advertiser describes itself as a recruitment firm, or null. */
+export const agencyWord = (about: string): string | null => AGENCY_ABOUT.exec((about ?? "").slice(0, 2000))?.[0] ?? null;

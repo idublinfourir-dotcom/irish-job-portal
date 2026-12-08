@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chefException, fastFoodWord } from "./index";
+import { agencyWord, chefException, fastFoodWord } from "./index";
 
 describe("chefException: DETE's five named chef roles (CH1)", () => {
   it("gives 5 years for executive, head and sous chef, and chef de cuisine", () => {
@@ -24,15 +24,36 @@ describe("fastFoodWord: fast food outlets are outside the exception (CH1)", () =
     expect(fastFoodWord("EDDIE ROCKETS (IRELAND) LIMITED", "Head Chef", "")).toMatch(/eddie rockets/i);
     expect(fastFoodWord("Coco Queens Wok Chinese Takeaway Limited", "Chef de Partie", "")).toMatch(/takeaway/i);
     expect(fastFoodWord("X Ltd", "Commis Chef", "A busy fast-food outlet in Cork")).toMatch(/fast-food/i);
-    expect(fastFoodWord("Y Ltd", "Sous Chef", "kebab and chipper")).toMatch(/kebab/i);
+    expect(fastFoodWord("Y Ltd", "Sous Chef", "kebab and chipper")).toMatch(/chipper/i);
+    // from the 8 Dec hand check of the dry run: a takeaway named in two words, a takeaway the company description names, a counter inside a supermarket
+    expect(fastFoodWord("AALIYAH SPICE FOODS LIMITED", "Commis Chef", "Aaliyah Spice Foods Limited T/A Seven Spice Chinese Take Away, Deansrath Shopping Centre")).toMatch(/take away/i);
+    expect(fastFoodWord("Chef Garden Limited", "Head Chef", "HEAD CHEF required for Chef Garden, Tyrrelstown Plaza.", "Chinese takeaway shop")).toMatch(/takeaway/i);
+    expect(fastFoodWord("SL DASKA BUSINESS MANAGEMENT LIMITED", "Chef De Partie", "T/A Sushi Circle Clonakilty is hiring Chef De Partie to work at Inside Scally’s SuperValu Clonakilty")).toMatch(/supervalu/i);
+    expect(fastFoodWord("Z Ltd", "Chef de Partie", "Our kebab shop on Main Street")).toMatch(/kebab shop/i);
   });
   it("leaves ordinary restaurants and hotels alone", () => {
     expect(fastFoodWord("CHAWKES WOODFIRED PIZZA LIMITED", "Chef de Partie", "wood-fired pizza restaurant")).toBeNull();
     expect(fastFoodWord("Dromoland Castle", "Sous Chef", "fine dining, burgers on the bar menu")).toBeNull();
+    // an Indian restaurant's kebab section is not a kebab shop (8 Dec hand check: two such adverts were refused)
+    expect(fastFoodWord("ALSAYA HOLDINGS LIMITED", "Chef de Partie", "Take responsibility for an assigned kitchen section, including grill, curry, tandoor, kebab or starters.", "CAFE & INDIAN Restaurant")).toBeNull();
+    expect(fastFoodWord("Virginia Park Lodge", "Sous chef", "fine dining and à la carte", "Hotel")).toBeNull();
   });
   it("stays fast on a long hostile advert", () => {
     const t = performance.now();
     fastFoodWord("a".repeat(300), "b".repeat(300), "take ".repeat(10_000) + "fast ".repeat(10_000));
+    expect(performance.now() - t).toBeLessThan(100);
+  });
+});
+
+describe("agencyWord: a recruitment firm describing itself is not the employer (CH1)", () => {
+  it("finds the firm's own words, and leaves ordinary hiring words alone", () => {
+    expect(agencyWord("Consultory and Recruitment")).toMatch(/recruitment/i); // 8 Dec hand check: posted a chef job for a client
+    expect(agencyWord("Staffing solutions for hotels")).toMatch(/staffing/i);
+    for (const about of ["Restaurant", "Hotel", "We are recruiting passionate people for our kitchen", "Japanese Restaurant", ""]) expect(agencyWord(about), about).toBeNull();
+  });
+  it("stays fast on huge input", () => {
+    const t = performance.now();
+    agencyWord("recruit ".repeat(100_000));
     expect(performance.now() - t).toBeLessThan(100);
   });
 });
