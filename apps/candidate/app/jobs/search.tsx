@@ -20,7 +20,7 @@ export type SearchProps = {
 };
 export type RuleMinimums = { criticalSkills: number; minContractMonths: number; rulesCheckedOn: string };
 
-const BADGE_WORDS: Record<string, string> = { sponsor_confirmed: "Sponsor confirmed", critical_skills_eligible: "Critical Skills eligible" };
+const BADGE_WORDS: Record<string, string> = { sponsor_confirmed: "Sponsor confirmed", critical_skills_eligible: "Critical Skills eligible", general_permit_eligible: "General permit eligible" };
 const inList = (list: readonly string[], v: string | undefined) => (v !== undefined && list.includes(v) ? v : undefined);
 const eur = (n: number) => `€${new Intl.NumberFormat("en-IE").format(n)}`;
 

@@ -26,6 +26,8 @@ export type RawAdvert = {
   employmentType: string;
   /** `salary_box` ("" when missing) */
   salaryBox: string;
+  /** `about`: the advertiser's own description of its business, where the board gives one (JobsIreland `companyDescription`). Not in the content hash. */
+  about?: string;
 };
 
 // "The fetch failed" (network error, HTTP error, bad shape, HTTP 429). run_day.py:341-347 treats it

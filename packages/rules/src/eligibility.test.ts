@@ -22,6 +22,19 @@ describe("minimumForHours", () => {
   });
 });
 
+describe("chefs (5434): Ineligible, with DETE's exception", () => {
+  const withChefs = [...lists, { code: "5434", list: "ineligible" }];
+  const chef = (code: string) => checkEligibility({ ...base, occupationCode: code, annualPay: 40_000 }, { minimums: { ...MINIMUMS_V1, general: 36_605 }, occupationLists: withChefs }, { now: NOW });
+  it("a head chef at 40,000 is still not a Critical Skills match, and the answer names the General permit exception", () => {
+    const r = chef("5434");
+    expect(r.qualifies).toBe(false);
+    expect(r.reason).toBe("ineligible");
+    expect(r.why).toContain("Ineligible list");
+    for (const t of ["Chefs have an exception", "5 years", "2 years", "General Employment Permit", "fast food", "€36,605"]) expect(r.why).toContain(t);
+  });
+  it("another ineligible code gets no exception line", () => expect(chef("1225").why).not.toContain("exception"));
+});
+
 describe("checkEligibility outcomes", () => {
   const cases: [string, Partial<EligibilityInput>, boolean, EligibilityReason, number | null][] = [
     ["listed, degree, exactly at 40,904", { annualPay: 40_904 }, true, "listed_degree", 40_904],

@@ -58,6 +58,7 @@ export function filtersInWords(a: AlertRow): string {
 
 const BADGES: Record<string, { label: string; word: string; bg: string; ink: string }> = {
   critical_skills_eligible: { label: "Critical Skills eligible", word: "Critical", bg: C.critical, ink: C.criticalInk },
+  general_permit_eligible: { label: "General permit eligible", word: "General", bg: C.critical, ink: C.criticalInk },
   sponsor_confirmed: { label: "Sponsor confirmed", word: "Sponsor", bg: C.sponsor, ink: C.sponsorInk },
 };
 /** A job's pay for the alert row: the number line, or the public pay scale label (with its grade) when the job has only a grade. */

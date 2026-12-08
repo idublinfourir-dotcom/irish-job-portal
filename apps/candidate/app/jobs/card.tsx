@@ -5,7 +5,7 @@ import { A, CriticalSkillsBadge, Icon, Pill, SponsorBadge, cx } from "@portal/ui
 import { companyPath, jobPath } from "../../lib/paths";
 import { ReportJob, SaveButton } from "./client";
 import { ago, contractText, euroText, loginHref } from "./format";
-import { BySignIn, Logo } from "./parts";
+import { BySignIn, GeneralPermitBadge, Logo } from "./parts";
 
 /** The fields of a card the list read gives (JobCard) and the small card of similar jobs shares (SmallJobCard's `jobId` is mapped to `id` by `fromSmall`). */
 export type CardJob = {
@@ -45,6 +45,7 @@ function Badges({ job, children }: { job: CardJob; children?: ReactNode }) {
   return (
     <p className="flex flex-wrap items-center gap-2">
       {job.badge === "critical_skills_eligible" && <CriticalSkillsBadge />}
+      {job.badge === "general_permit_eligible" && <GeneralPermitBadge />}
       {job.badge === "sponsor_confirmed" && <SponsorBadge />}
       {job.permitHistory === "first_time" && <Pill tone="peach" className="min-h-0 px-3 py-[5px] text-[13px] font-semibold">First-time sponsor</Pill>}
       {job.quotaFull && <Pill tone="peach" className="min-h-0 px-3 py-[5px] text-[13px] font-semibold">Permit quota full</Pill>}

@@ -3,6 +3,7 @@
 // checked date, the quota, the registration steps. No typed number.
 import type { ReactNode } from "react";
 import { A, Breadcrumb, Button, Icon, Pill } from "@portal/ui";
+import { CHEF_CODE, chefExceptionLine } from "@portal/rules";
 import { Body } from "../_content/body";
 import { SectionTitle, wrap } from "../_content/head";
 import { SignInMore } from "../_content/limit";
@@ -49,6 +50,7 @@ function Hero({ o, title, signedIn }: { o: OccupationData; title: string; signed
         <div className="flex flex-col gap-6">
           <p className="max-w-[34rem] text-body text-white/85">
             {listed ? "This occupation is on the Critical Skills Occupations List." : "This occupation is on the Ineligible Occupations List, so we show no salary minimum for it."}{" "}
+            {o.code === CHEF_CODE && !listed && <>{chefExceptionLine()}{" "}</>}
             {n === "0" ? "There are no live jobs for it right now." : listed ? "These are the rules, and the jobs that pass them today." : "Below are the live jobs we list for it."}
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -60,7 +62,7 @@ function Hero({ o, title, signedIn }: { o: OccupationData; title: string; signed
       <div className="grid gap-4 lg:grid-rows-2 lg:gap-5">
         <section aria-label="List status" className="flex flex-col gap-3 rounded-bento bg-peach p-6 sm:p-7">
           <p className="text-small">List status</p>
-          <p className="font-heading text-[1.5rem] font-semibold leading-tight">{listed ? "On the Critical Skills list" : "On the Ineligible list"}</p>
+          <p className="font-heading text-[1.5rem] font-semibold leading-tight">{listed ? "On the Critical Skills list" : o.code === CHEF_CODE ? "On the Ineligible list, with an exception" : "On the Ineligible list"}</p>
           <p className="text-small">SOC {o.code} · checked {shortDate(o.rulesCheckedOn)}</p>
         </section>
         <section aria-label="Quota" className="flex flex-col gap-3 rounded-bento border border-line bg-sand p-6 sm:p-7">

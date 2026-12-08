@@ -9,6 +9,7 @@ import { companyPath, guidePath, jobPath, occupationJobsPath, occupationPagePath
 import { COUNTIES } from "./counties";
 import { DETE_FIGURES as DETE, NUM, pct, topFiveShare } from "./dete";
 import { jobCount, searchCount, type Count } from "../jobs/format";
+import { GeneralPermitBadge } from "../jobs/parts";
 import { eur, jobsIn, sectorLabel, shortDate } from "./format";
 import { employersHref } from "./meta";
 import { photoSize, photoSrc } from "./photos";
@@ -179,7 +180,7 @@ function Hero({ d }: { d: HomeData }) {
               <Logo job={first} className="size-11 border border-line" />
               <span className="flex flex-col items-start gap-1">
                 <span className="line-clamp-1 max-w-[14rem] font-semibold">{first.title}</span>
-                {first.badge === "sponsor_confirmed" ? <SponsorBadge /> : first.badge === "critical_skills_eligible" ? <CriticalSkillsBadge /> : null}
+                {first.badge === "sponsor_confirmed" ? <SponsorBadge /> : first.badge === "critical_skills_eligible" ? <CriticalSkillsBadge /> : first.badge === "general_permit_eligible" ? <GeneralPermitBadge /> : null}
               </span>
             </A>
           </div>
@@ -345,6 +346,7 @@ function JobTile({ c, i }: { c: JobCard; i: number }) {
       </div>
       <div className="flex flex-wrap gap-2">
         {c.badge === "critical_skills_eligible" && <CriticalSkillsBadge />}
+        {c.badge === "general_permit_eligible" && <GeneralPermitBadge />}
         {c.badge === "sponsor_confirmed" && <SponsorBadge />}
         {c.quotaFull && <Pill tone="peach">Quota full</Pill>}
       </div>

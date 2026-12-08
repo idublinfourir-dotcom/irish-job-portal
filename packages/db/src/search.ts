@@ -33,7 +33,7 @@ export const COUNTIES = [
 export const MAX_SALARY = 1_000_000; // whole euros a year, the posting check's ceiling
 export const MAX_Q = 200; // characters of keyword text
 export const POSTED_WITHIN = [1, 3, 7, 30] as const;
-export const BADGES = ["sponsor_confirmed", "critical_skills_eligible"] as const; // the two values job.badge holds (job_badge_check); both filter a search and an alert (B9)
+export const BADGES = ["sponsor_confirmed", "critical_skills_eligible", "general_permit_eligible"] as const; // the values job.badge holds (job_badge_check, 0084); each filters a search and an alert (B9)
 
 export type JobFilters = { occupationCode: string | null; sector: string | null; county: string | null; salaryMin: number | null; badge: string | null };
 /** The filters an alert and a search share, one check for both. Absent or null means "any"; null back means refuse. */
@@ -431,7 +431,7 @@ export type JobPage = {
   postedAt: Date; closesAt: Date | null; // null: a fetched job has no life limit
   advertText: string | null;
   employer: { id: string; slug: string; name: string; website: string | null; logoUrl: string | null; shortDescription: string | null; kind: string };
-  /** The Critical Skills badge: 'critical_skills_eligible', or 'sponsor_confirmed' on an employer's signed job, or null. */
+  /** The badge: 'critical_skills_eligible', 'general_permit_eligible' (a fetched chef job on the General permit, CH1), or 'sponsor_confirmed' on an employer's signed job, or null. */
   badge: string | null;
   /** "Sponsored {permits} permits since {since}" (#152): DETE permits of the last 5 years from a confirmed link. null when not linked or none. */
   sponsored: { permits: number; since: number } | null;

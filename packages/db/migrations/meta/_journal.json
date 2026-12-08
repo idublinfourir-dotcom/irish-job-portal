@@ -547,6 +547,13 @@
       "when": 1794300083000,
       "tag": "0083_ji2_reread",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1794300084000,
+      "tag": "0084_general_chef_badge",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 // The decision chain: one advert in, one assessment out. Python: prototype/classify.py:194-231 (`run`) and
 // prototype/step0/run_day.py:86-127 (`assess`), sector at run_day.py:56-76. The order the rules run in IS the behaviour.
+import { agencyWord, chefException, fastFoodWord } from "../chef";
 import { isAgencyName, isBigCompany, cleanEmployerName, publicPayTier, type PublicPayCandidates } from "../employers";
 import { checkIrishEmployer, locationIsIrelandOnly, postBasedElsewhere } from "../irish";
 import {
@@ -15,7 +16,7 @@ import {
 } from "../readers";
 import { cpHead, py } from "../readers/pyre";
 import type { Minimums } from "../snapshot";
-import type { Assessment, Bucket, Sector, Stage } from "../types";
+import type { Assessment, Bucket, Permit, Sector, Stage } from "../types";
 import { CARE_CODES, HOSPITALITY_CODES } from "./sectors";
 
 /** The shape of `RawAdvert` (packages/sources/src/types.ts) that the chain reads. Copied: this package does not depend on `@portal/sources`. */
@@ -30,6 +31,8 @@ export type AdvertInput = {
   url?: string;
   employmentType?: string | null;
   salaryBox?: string | null;
+  /** The advertiser's description of its business, where the board gives one (JobsIreland). Read by the General route only; not in the content hash. */
+  about?: string | null;
 };
 
 /** The occupation matcher, same shape as `Matcher` in `@portal/matcher` (copied for the same reason). */
@@ -112,7 +115,7 @@ function sectorOf(employer: string, title: string, description: string, code: st
 
 /** run_day.py:107-123. D3: "8 range" is `stated_pay` although the stage is a drop. D4: the public tier changes only the bucket. */
 function bucketOf(stage: Stage, tier: 0 | 1 | 2): Bucket {
-  if (stage === "PASS (salary stated)") return "stated_pay";
+  if (stage === "PASS (salary stated)" || stage === "PASS (General permit chef, salary stated)") return "stated_pay";
   if (stage.startsWith("8 range")) return "stated_pay"; // #66: the top of the range clears the minimum
   if (stage.startsWith("8 ") && tier === 1) return "public_hse";
   if (stage.startsWith("8 ") && tier === 2) return "public_s38";
@@ -135,6 +138,29 @@ export function payRoute(employer: string, low: number | null, high: number | nu
   const min = rules.minimums.criticalSkills;
   const stage = salaryStage(checkSalary(low, high, min), isBigCompany(employer, rules.bigCompanyNames), isAgencyName(employer), min);
   return PASS_ROUTE[bucketOf(stage, publicPayTier(employer, rules.publicPayCandidates))];
+}
+
+/** The badge a fetched job of each permit goes live with (job.badge, migration 0084). */
+export const PERMIT_BADGE = { critical_skills: "critical_skills_eligible", general: "general_permit_eligible" } as const satisfies Record<Permit, string>;
+
+/**
+ * CH1: may this chef job take the General permit route? Code 5434 (chefs, Ineligible), a role DETE excepts named in the title (chef.ts), General minimums in force
+ * (fail closed without them) and the code's General quota open, and no agency name. Fast food needs the advert text, so `assess` tests it on top.
+ * The fetcher asks it again for its live General jobs (#93), with the pay: `generalRoute`.
+ */
+export function generalChef(code: string | null, title: string, employer: string, m: Pick<Minimums, "general" | "generalQuotaFullCodes">): boolean {
+  return code === "5434" && m.general != null && !m.generalQuotaFullCodes?.includes(code) && !isAgencyName(employer) && chefException(title) !== null;
+}
+/** The General stage for this pay: a pass only on stated pay at or over the General minimum. No range rule and no big-company rule on this route. */
+function generalPayStage(low: number | null, high: number | null, min: number): Stage {
+  const check = checkSalary(low, high, min), eur = min.toLocaleString("en-IE");
+  if (check === "pass") return "PASS (General permit chef, salary stated)";
+  if (check === "below") return `8 General permit: salary below €${eur}`;
+  return check === "range crosses" ? `8 General permit: range crosses €${eur}` : "8 General permit: no salary stated";
+}
+/** The route a live General job keeps under the rules in force (#93), from its stored code, title, employer and pay: "stated_pay" or undefined. */
+export function generalRoute(code: string | null, title: string, employer: string, low: number | null, high: number | null, m: Minimums) {
+  return generalChef(code, title, employer, m) && generalPayStage(low, high, m.general!).startsWith("PASS") ? ("stated_pay" as const) : undefined;
 }
 
 /** What the list check reads from the rules in force (#305). */
@@ -173,6 +199,7 @@ const blank = (): Assessment => ({
   publicPayTier: 0,
   sector: "other",
   readsAdvert: false,
+  permit: "critical_skills",
 });
 
 /**
@@ -227,13 +254,26 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
   }
 
   // classify.py:211-216. The "not on the list" test comes before the "low confidence" test.
+  // CH1: a chef role DETE excepts goes on to the General route (no contract rule, its own pay rule) instead of stopping at "6".
+  let general = false;
   if (!stage) {
     const m = await data.matcher(title, description);
     out.occupationCode = m.occupationCode;
     out.occupationConfidence = m.confidence;
+    general = m.onCriticalSkillsList === "no" && generalChef(m.occupationCode, title, employer, data.minimums) && fastFoodWord(employer, title, description, advert.about ?? "") === null && agencyWord(`${employer}\n${advert.about ?? ""}`) === null;
     if (m.confidence === "none") stage = "5 occupation not recognised";
-    else if (m.onCriticalSkillsList === "no") stage = "6 not on Critical Skills list";
+    else if (m.onCriticalSkillsList === "no" && !general) stage = "6 not on Critical Skills list";
     else if (m.confidence === "low") stage = "5 unsure occupation (admin queue)";
+  }
+
+  // CH1: the General route. No contract rule (the 2-year contract is Critical Skills only); stated pay against the General minimum.
+  if (!stage && general) {
+    const { low, high } = staff.salary ?? readSalary(description, advert.salaryBox ?? "");
+    out.salaryLow = low;
+    out.salaryHigh = high;
+    out.salaryCheck = checkSalary(low, high, data.minimums.general!);
+    stage = generalPayStage(low, high, data.minimums.general!);
+    out.permit = "general";
   }
 
   // classify.py:217-221
@@ -270,15 +310,16 @@ export async function assess(advert: AdvertInput, data: ChainData, staff: StaffI
     else if (irish.verdict === "unsure" && (stage.startsWith("PASS") || stage.startsWith("8 "))) stage = "3 unsure Irish employer (admin queue)";
   }
 
-  // run_day.py:101-105, the two #95 rules, only on a pass or an "8 " stage
-  if ((stage.startsWith("PASS") || stage.startsWith("8 ")) && !staff.contractConfirmed) {
+  // run_day.py:101-105, the two #95 rules, only on a pass or an "8 " stage. Contract rules of Critical Skills, so not on the General route.
+  if ((stage.startsWith("PASS") || stage.startsWith("8 ")) && !staff.contractConfirmed && !general) {
     if (doctorGradeWithoutTwoYears(title, description)) stage = "7 doctor grade, contract unconfirmed (admin queue, #95)";
     else if (permanentOrSpecifiedPurpose(description)) stage = "7 permanent or specified purpose (admin queue, #95)";
   }
 
   out.stage = stage;
   out.publicPayTier = tier;
-  out.bucket = bucketOf(stage, tier);
+  // CH1: a General pay stage is a refusal (no range, public pay or big-company bucket on that route)
+  out.bucket = general && stage.startsWith("8 ") ? "rejected" : bucketOf(stage, tier);
   // run_day.py:126. Quirk: "3 unsure Irish employer" does read the advert (it does not start with "3 not").
   out.readsAdvert = !/^(0 |3 not|4 )/.test(stage) && out.bucket !== "no_salary";
   out.sector = sectorOf(employer, title, description, out.occupationCode);

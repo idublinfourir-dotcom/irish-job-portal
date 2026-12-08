@@ -8,7 +8,7 @@ import { loadRules } from "@portal/db/rules-data";
 import { sslOptions } from "@portal/db/ssl";
 import { chatClient, createBatchChecker, spacedClient, rulesMatcher, type ListEntry } from "@portal/matcher";
 import { chainRules, checkSnapshot, cleanEmployerName } from "@portal/rules";
-import { atsTasks, closeStale, kindFilter, recheckLive, runBoards, STALE_BOARD_DAYS, type BoardReport, type BoardsFile, type FetcherMatcher } from "../src";
+import { atsTasks, closeStale, generalBadgeReady, kindFilter, recheckLive, runBoards, STALE_BOARD_DAYS, type BoardReport, type BoardsFile, type FetcherMatcher } from "../src";
 
 const need = (name: string) => {
   const v = process.env[name];
@@ -22,7 +22,7 @@ const whole = (name: string, fallback: number) => {
 };
 const json = (file: string) => JSON.parse(readFileSync(file, "utf8")) as unknown;
 
-// The rules matcher never fails. Its answer only feeds the rules chain; every badge is then checked by the model (`checkBatch` below).
+// The rules matcher never fails. Its answer only feeds the rules chain; every Critical Skills badge is then checked by the model (`checkBatch` below), a General chef pass is not (CH1, src/run.ts).
 const matcher: FetcherMatcher = async (title, description) => ({ match: await rulesMatcher(title, description), quote: null, modelId: "rules", failure: null });
 
 type Deps = { fetch: typeof fetch; pool: (connectionString: string) => pg.Pool; sleep?: (ms: number) => Promise<void> };
@@ -60,7 +60,12 @@ export async function main(deps: Deps = real()): Promise<BoardReport[]> {
   const db = deps.pool(need("FETCHER_DATABASE_URL"));
   try {
     // The rules first (#229): a kind with no version, a list that loads empty or a minimum missing ends the run here, before any board or model request.
-    const rules = await rulesInForce(db, started.toISOString().slice(0, 10));
+    let rules = await rulesInForce(db, started.toISOString().slice(0, 10));
+    // CH1: until migration 0084 is applied the General chef route stays off (no General minimum: assess.ts fails closed), so no pass is refused on insert
+    if (!(await generalBadgeReady(db))) {
+      rules = { ...rules, minimums: { ...rules.minimums, general: undefined } };
+      log("the database does not take the General badge yet (migration 0084): the General chef route is off this run");
+    }
     const again = await recheckLive(db, chainRules(rules));
     log(`rules in force (#93): ${again.closed} live jobs closed, ${again.moved} on another pay route`);
     const entries = rules.occupationLists as ListEntry[];

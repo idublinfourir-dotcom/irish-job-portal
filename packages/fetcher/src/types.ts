@@ -70,6 +70,8 @@ export type JobRow = {
   salaryLow: number | null;
   salaryHigh: number | null;
   passRoute: "stated_pay" | "big_company" | "public_pay" | null;
+  /** CH1: the permit, which picks the badge (PERMIT_BADGE). */
+  permit: "critical_skills" | "general";
   status: "live" | "in_review";
   ownPageUrl: string;
 };

@@ -1,7 +1,7 @@
 // The database writes of the fetcher. Design: step5/L8-DESIGN.md section 3. Every statement is a constant string with
 // parameters; no value is ever put into SQL text (test/store.security.test.ts reads this file to check it).
 // Connected as app_fetcher: no network call while a transaction is open, no `set` without `local`, no advisory locks.
-import { listCheck, payRoute, type ListRules, type PayRules } from "@portal/rules";
+import { generalRoute, listCheck, payRoute, PERMIT_BADGE, type ListRules, type PayRules } from "@portal/rules";
 import type pg from "pg";
 import { changeOf } from "./plan";
 import type { AdvertRow, Change, Db, JobRow, Known, Plan } from "./types";
@@ -38,7 +38,11 @@ export const CLOSE_STALE =
   "g as (update fetched_advert set gone_at = $1 where id in (select fetched_advert_id from c) and gone_at is null returning 1) " +
   "select count(*)::int as n from c";
 // #93: the live fetched jobs, as the recheck reads them.
-const LIVE_JOBS = "select id::text as id, employer_name, occupation_code, salary_low, salary_high, pass_route from job where source = 'fetched' and status = 'live'";
+const LIVE_JOBS =
+  "select id::text as id, title, employer_name, occupation_code, salary_low, salary_high, pass_route, permit_type from job where source = 'fetched' and status = 'live'";
+// CH1: does the database take the General badge yet (migration 0084)? Until it does, the fetch keeps the General route off (run/main.ts), so a General pass is
+// never refused by a check on insert night after night (each would come back unsaved).
+export const GENERAL_BADGE_READY = "select exists (select 1 from pg_constraint where conrelid = 'public.job'::regclass and conname = 'job_general_badge_permit') as ok";
 // $1 the jobs whose route changed, $2 the route each has now (null: none). With none it closes, its text goes, and its advert loses the hash, so the next read writes why.
 export const RECHECK =
   "with x as (select * from unnest($1::bigint[], $2::text[]) as x(id, route)), " +
@@ -72,7 +76,7 @@ const INSERT_NAME =
 export const INSERT_JOB =
   "insert into job(organisation_id, source, job_source_id, fetched_advert_id, title, employer_name, county, sector, occupation_code, permit_type, badge, " +
   "salary_low, salary_high, pass_route, status, closes_at, search_vector, own_page_url) " +
-  "values ($1, 'fetched', $2, $3, $4::text, $5::text, $6, $7, $8, 'critical_skills', $9, $10, $11, $12, $13, 'infinity', " +
+  "values ($1, 'fetched', $2, $3, $4::text, $5::text, $6, $7, $8, $16, $9, $10, $11, $12, $13, 'infinity', " +
   "to_tsvector('english', $4::text || ' ' || $5::text || ' ' || $14::text), $15) returning id";
 const INSERT_TEXT = "insert into job_text(job_id, advert_text) values ($1, $2)";
 const UPSERT_TEXT = "insert into job_text(job_id, advert_text) values ($1, $2) on conflict (job_id) do update set advert_text = excluded.advert_text";
@@ -80,7 +84,7 @@ const UPSERT_TEXT = "insert into job_text(job_id, advert_text) values ($1, $2) o
 // caller throws and rolls back). Never the organisation (finding 7). The status changes: live to live, closed to live (reopen), live to in_review.
 const UPDATE_JOB =
   "update job set title = $3::text, employer_name = $4::text, county = $5, sector = $6, occupation_code = $7, badge = $8, salary_low = $9, salary_high = $10, " +
-  "pass_route = $11, status = $12, close_reason = null, closed_at = null, own_page_url = $13, " +
+  "pass_route = $11, status = $12, close_reason = null, closed_at = null, own_page_url = $13, permit_type = $15, " +
   "search_vector = to_tsvector('english', $3::text || ' ' || $4::text || ' ' || $14::text) where id = $1 and status = $2";
 // A live job that now fails its check: its own close reason, no search vector, no text.
 export const CLOSE_RECHECK =
@@ -91,7 +95,9 @@ export const CLOSE_RECHECK =
 const clean = <T extends string | null>(v: T): T => (v === null ? v : (v.replace(/\u0000/g, "") as T));
 const cut = (v: string, n: number) => [...clean(v)].slice(0, n).join("");
 
-type LiveJob = { id: string; employer_name: string; occupation_code: string | null; salary_low: number | null; salary_high: number | null; pass_route: string | null };
+type LiveJob = {
+  id: string; title: string; employer_name: string; occupation_code: string | null; salary_low: number | null; salary_high: number | null; pass_route: string | null; permit_type: string;
+};
 export type BoardRun = { sourceId: number; runId: number; rows: Map<string, Known> };
 
 /** 3.1 steps 1 to 3: the source row, a new run row, and every advert row saved for the board (3.8). Three statements. */
@@ -122,16 +128,27 @@ export async function closeStale(db: Db, now: Date, days = STALE_BOARD_DAYS): Pr
   return Number((await db.query<{ n: number }>(CLOSE_STALE, [now, days])).rows[0]?.n ?? 0);
 }
 
+/** CH1: whether the database takes the General badge yet (GENERAL_BADGE_READY). */
+export async function generalBadgeReady(db: Db): Promise<boolean> {
+  return (await db.query<{ ok: boolean }>(GENERAL_BADGE_READY)).rows[0]?.ok === true;
+}
+
 /**
  * #93: works out every live fetched job's pay route again from its stored employer and pay under the rules in force, so a raised minimum, a name off the big-company
  * list or the HSE switch off (#261) counts this night though the advert's text is the same. #305: its stored occupation code must also pass the list check
- * (`listCheck`), so a code taken off the Critical Skills list closes its jobs this night too. No model is asked.
- * ponytail: pay, employer and the code's list. A contract length, a title taken off inside a code, and any loosened rule, reach a job when its advert changes.
+ * (`listCheck`), so a code taken off the Critical Skills list closes its jobs this night too. CH1: a General job is checked on its own route instead (`generalRoute`:
+ * code, title role, agency name, General minimum and quota). No model is asked.
+ * ponytail: pay, employer and the code's list. A contract length, a title taken off inside a code, fast-food words (the text is not read here) and any loosened
+ * rule, reach a job when its advert changes.
  */
 export async function recheckLive(db: Db, rules: PayRules & ListRules): Promise<{ closed: number; moved: number }> {
   const allowed = listCheck(rules);
   const jobs = (await db.query<LiveJob>(LIVE_JOBS)).rows.map((j) => ({
-    ...j, now: allowed(j.occupation_code, j.salary_low) ? payRoute(j.employer_name, j.salary_low, j.salary_high, rules) ?? null : null,
+    ...j,
+    now:
+      j.permit_type === "general"
+        ? generalRoute(j.occupation_code, j.title, j.employer_name, j.salary_low, j.salary_high, rules.minimums) ?? null
+        : allowed(j.occupation_code, j.salary_low) ? payRoute(j.employer_name, j.salary_low, j.salary_high, rules) ?? null : null,
   }));
   const changed = jobs.filter((j) => j.now === null || j.now !== j.pass_route);
   if (!changed.length) return { closed: 0, moved: 0 };
@@ -219,7 +236,7 @@ export async function saveJob(db: Db, sourceId: number, advert: AdvertRow, job: 
       const queued = job.status === "in_review";
       const j = await c.query<{ id: string }>(INSERT_JOB, [
         org, sourceId, advertId, clean(job.title), clean(job.employerName), clean(job.county), clean(job.sector), clean(job.occupationCode),
-        queued ? null : "critical_skills_eligible", job.salaryLow, job.salaryHigh, queued ? null : job.passRoute, job.status, clean(text), clean(job.ownPageUrl),
+        queued ? null : PERMIT_BADGE[job.permit], job.salaryLow, job.salaryHigh, queued ? null : job.passRoute, job.status, clean(text), clean(job.ownPageUrl), job.permit,
       ]);
       await c.query(INSERT_TEXT, [Number(j.rows[0]!.id), clean(text)]);
       return advert.result;
@@ -257,7 +274,7 @@ export async function saveKnown(db: Db, sourceId: number, k: Known, p: Exclude<P
       const queued = job.status === "in_review";
       const u = await c.query(UPDATE_JOB, [
         k.jobId, change === "reopen" ? "closed" : "live", clean(job.title), clean(job.employerName), clean(job.county), clean(job.sector), clean(job.occupationCode),
-        queued ? null : "critical_skills_eligible", job.salaryLow, job.salaryHigh, queued ? null : job.passRoute, job.status, clean(job.ownPageUrl), clean(text),
+        queued ? null : PERMIT_BADGE[job.permit], job.salaryLow, job.salaryHigh, queued ? null : job.passRoute, job.status, clean(job.ownPageUrl), clean(text), job.permit,
       ]);
       if (u.rowCount !== 1) throw new Error("job is no longer in the status it was read in");
       await c.query(UPSERT_TEXT, [k.jobId, clean(text)]);

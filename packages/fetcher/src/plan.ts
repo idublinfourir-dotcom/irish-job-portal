@@ -79,6 +79,7 @@ export function planAdvert(advert: RawAdvert, a: Assessment, m: MatchResult | nu
     salaryLow: euros(a.salaryLow),
     salaryHigh: euros(a.salaryHigh),
     passRoute,
+    permit: a.permit,
     status: "live", // ponytail: the store can still write a waiting job ("in_review", "queued"), no plan asks for one; take it out when the staff queue page goes
     ownPageUrl: link,
   };

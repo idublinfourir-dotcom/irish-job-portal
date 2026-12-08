@@ -43,6 +43,7 @@ describe("a clean pass", () => {
       publicPayTier: 0,
       sector: "IT",
       readsAdvert: true,
+      permit: "critical_skills",
     });
   });
 

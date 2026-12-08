@@ -81,7 +81,8 @@ export function jiAdvert(board: string, ext: string, j: Obj, today: string): Raw
   const head = [hours && `Hours per week: ${hours}`, day(get(j, "datePosted")) && `Posted: ${day(get(j, "datePosted"))}`, closes && `Closing date: ${closes}`].filter(Boolean).join("\n");
   const description = [head, text(str(get(j, "jobDescription")))].filter(Boolean).join("\n\n");
   const etype = [name(get(j, "employmentType")), name(get(j, "contractType"))].filter(Boolean).join(", ");
-  return job("jobsireland", board, ext, text(str(get(j, "companyName"))), text(str(get(j, "positionTitle"))), location, description, `${JI_ORIGIN}/search-jobs?jobId=${ext}`, etype, jiSalary(j));
+  const about = text(str(get(j, "companyDescription"))).slice(0, 2000); // CH1: the General route reads it for fast food and recruitment firms
+  return { ...job("jobsireland", board, ext, text(str(get(j, "companyName"))), text(str(get(j, "positionTitle"))), location, description, `${JI_ORIGIN}/search-jobs?jobId=${ext}`, etype, jiSalary(j)), ...(about ? { about } : {}) };
 }
 
 /** `maxDetails`: detail reads a run. `now`: the clock for the closing date (a fake in tests). */

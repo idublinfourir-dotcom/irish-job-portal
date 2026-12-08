@@ -132,6 +132,7 @@ export function describeAlert(a: { occupationCode: string | null; sector: string
     a.salaryMin !== null && `Pay from EUR ${a.salaryMin.toLocaleString("en-IE")} a year`,
     a.badge === "sponsor_confirmed" && "Sponsor confirmed jobs only",
     a.badge === "critical_skills_eligible" && "Critical Skills eligible jobs only",
+    a.badge === "general_permit_eligible" && "General permit eligible jobs only",
   ].filter((x): x is string => typeof x === "string");
 }
 

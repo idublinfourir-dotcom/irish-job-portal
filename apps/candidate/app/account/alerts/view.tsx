@@ -9,7 +9,7 @@ import { A } from "@portal/ui";
 
 export const ALERT_LIMIT = 10; // ALERT_LIMIT in the yaml
 export type AlertRow = { id: string; occupationCode: string | null; sector: string | null; county: string | null; salaryMin: number | null; badge: string | null; frequency: string; status: string; pauseReason: string | null; lastSentAt: string | null };
-const BADGE_TEXT: Record<string, string> = { sponsor_confirmed: "Sponsor confirmed only", critical_skills_eligible: "Critical Skills eligible only" };
+const BADGE_TEXT: Record<string, string> = { sponsor_confirmed: "Sponsor confirmed only", critical_skills_eligible: "Critical Skills eligible only", general_permit_eligible: "General permit eligible only" };
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
 /** The name of an alert, from its filters: "Registered nurse, Cork", "Health, all counties". */
@@ -31,7 +31,7 @@ function Row({ a, titleOf, now }: { a: AlertRow; titleOf: (c: string) => string 
           {a.occupationCode && titleOf(a.occupationCode) && <Pill tone="lilac" className="min-h-0 px-3 py-1 text-[13px]">{titleOf(a.occupationCode)}</Pill>}
           {a.sector && <Pill tone="lilac" className="min-h-0 px-3 py-1 text-[13px]">{cap(a.sector)}</Pill>}
           {a.county && <Pill tone="lilac" className="min-h-0 px-3 py-1 text-[13px]">{a.county}</Pill>}
-          <Pill tone="lilac" className="min-h-0 px-3 py-1 text-[13px]">{a.badge ? BADGE_TEXT[a.badge] ?? a.badge : "Both badges"}</Pill>
+          <Pill tone="lilac" className="min-h-0 px-3 py-1 text-[13px]">{a.badge ? BADGE_TEXT[a.badge] ?? a.badge : "Any badge"}</Pill>
           {a.salaryMin !== null && <Pill tone="lilac" className="min-h-0 px-3 py-1 text-[13px]">From {euro(a.salaryMin)}</Pill>}
         </p>
       </div>

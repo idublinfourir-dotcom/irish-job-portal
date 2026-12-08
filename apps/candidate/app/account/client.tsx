@@ -106,7 +106,7 @@ export function DeleteAlert({ id, label }: { id: string; label: string }) {
 }
 
 type AlertValues = { id?: string; occupationCode: string | null; sector: string | null; county: string | null; salaryMin: number | null; badge: string | null; frequency: string };
-const BADGES = [["", "Both badges"], ["sponsor_confirmed", "Sponsor confirmed only"], ["critical_skills_eligible", "Critical Skills eligible only"]] as const;
+const BADGES = [["", "Any badge"], ["sponsor_confirmed", "Sponsor confirmed only"], ["critical_skills_eligible", "Critical Skills eligible only"], ["general_permit_eligible", "General permit eligible only"]] as const;
 
 /** The alert builder: exactly the filters the route takes (one occupation, one sector, one county, a salary, one badge) and how often. Creates, or with `alert` edits. */
 export function AlertForm({ alert, occupations, full }: { alert?: AlertValues; occupations: { code: string; title: string }[]; full?: boolean }) {

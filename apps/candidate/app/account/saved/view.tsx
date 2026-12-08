@@ -4,7 +4,7 @@ import { A, Button, CriticalSkillsBadge, EmptyState, Icon, Notice, Pill, Sponsor
 import { jobPath, savedPath } from "../../../lib/paths";
 import { fromSmall, salaryText, whenLine, type CardJob } from "../../jobs/card";
 import { SaveButton } from "../../jobs/client";
-import { Logo } from "../../jobs/parts";
+import { GeneralPermitBadge, Logo } from "../../jobs/parts";
 import { reasonText } from "../messages";
 import { Head } from "../parts";
 
@@ -56,6 +56,7 @@ function SavedCard({ s, now }: { s: SavedRow; now: Date }) {
       {s.live && (job.badge || job.quotaFull) && (
         <p className="flex flex-wrap gap-2">
           {job.badge === "critical_skills_eligible" && <CriticalSkillsBadge />}
+          {job.badge === "general_permit_eligible" && <GeneralPermitBadge />}
           {job.badge === "sponsor_confirmed" && <SponsorBadge />}
           {job.quotaFull && <Pill tone="peach" className="min-h-0 px-3 py-[5px] text-[13px] font-semibold">Permit quota full</Pill>}
         </p>

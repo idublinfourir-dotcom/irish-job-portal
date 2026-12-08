@@ -1,7 +1,7 @@
 // The fetch stops on bad rules (#229): the rules in force are read from the database and checked before any board or model request, and nothing is saved.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BIG_COMPANY_NAMES_V1, HSE_ENTRY, MINIMUMS_V1, rulesV1 } from "@portal/rules";
-import { CLOSE_STALE, RECHECK } from "../src";
+import { CLOSE_STALE, GENERAL_BADGE_READY, RECHECK } from "../src";
 import { main } from "./main";
 
 const DATA = new URL("../data/", import.meta.url).pathname;
@@ -20,7 +20,7 @@ const today = (): Rows => [
 ];
 
 /** Every input set and a fake database that answers only the rules query, so only the rules can stop the run before the boards. */
-function setUp(rows: Rows, live: unknown[] = []) {
+function setUp(rows: Rows, live: unknown[] = [], generalReady = true) {
   vi.stubEnv("PORTAL_PRIVATE_DATA", DATA);
   vi.stubEnv("FETCHER_BOARDS_FILE", `${DATA}boards.json`);
   vi.stubEnv("FETCHER_DATABASE_URL", "postgres://fake@127.0.0.1:1/none");
@@ -31,6 +31,7 @@ function setUp(rows: Rows, live: unknown[] = []) {
     query: vi.fn(async (text: string) => {
       sql.push(text);
       if (/rules_version/.test(text)) return { rows };
+      if (text === GENERAL_BADGE_READY) return { rows: [{ ok: generalReady }] };
       if (text === CLOSE_STALE) return { rows: [{ n: 0 }] };
       if (LIVE.test(text)) return { rows: live };
       if (text === RECHECK) return { rows: [{ closed: 1, moved: 0 }] };
@@ -65,6 +66,7 @@ describe("the fetch refuses to start on bad rules", () => {
     const reports = await main(deps as never);
     expect(reports.length).toBeGreaterThan(0);
     expect(sql.filter((q) => !/rules_version/.test(q)).length).toBeGreaterThan(0);
+    expect(sql).toContain(GENERAL_BADGE_READY); // CH1: asked once, before the recheck
     expect(deps.fetch).not.toHaveBeenCalled();
     // W1c: after every board, the stale-board close runs once, as the last statement
     expect(sql.filter((q) => q === CLOSE_STALE)).toHaveLength(1);
@@ -80,11 +82,23 @@ describe("the fetch refuses to start on bad rules", () => {
     const job = (id: string, employer_name: string, pay: number | null, pass_route: string) => ({ id, employer_name, salary_low: pay, salary_high: pay, pass_route });
     const { deps, db, sql } = setUp(rows, [job("1", "Acme Ltd", 41_500, "stated_pay"), job("2", "HSE Mid West", null, "public_pay"), job("3", "Google", null, "big_company"), job("4", "Stripe", null, "big_company")]);
     await main(deps as never);
-    const order = sql.filter((q) => !/rules_version/.test(q));
+    const order = sql.filter((q) => !/rules_version/.test(q) && q !== GENERAL_BADGE_READY);
     expect(order[0]).toMatch(LIVE);
     const call = db.query.mock.calls.filter(([q]) => q === RECHECK) as unknown as [string, unknown[]][];
     expect(call.map(([, p]) => p)).toEqual(closes.length ? [[closes, closes.map(() => null)]] : []);
     if (closes.length) expect(order[1]).toBe(RECHECK);
+  });
+});
+
+// CH1: the General chef route runs only once the database takes the General badge (migration 0084); before that the General minimum is left out of the rules.
+describe("the General chef route waits for migration 0084", () => {
+  const general = today().map((r) => (r.kind === "minimums" ? { ...r, data: { ...MINIMUMS_V1, general: 36605, generalLower: 32691, generalLowerCodes: ["6145"], generalQuotaFullCodes: [] } } : r));
+  const chef = { id: "9", title: "Head Chef", employer_name: "The Harbour Hotel", occupation_code: "5434", salary_low: 38_000, salary_high: null, pass_route: "stated_pay", permit_type: "general" };
+  it.each([[true, []], [false, [["9"], [null]]]])("database ready %s: a live General chef job is rechecked on the General route", async (ready, closes) => {
+    const { deps, db } = setUp(general, [chef], ready);
+    await main(deps as never);
+    const call = db.query.mock.calls.filter(([q]) => q === RECHECK) as unknown as [string, unknown[]][];
+    expect(call.map(([, p]) => p)).toEqual(closes.length ? [closes] : []);
   });
 });
 
