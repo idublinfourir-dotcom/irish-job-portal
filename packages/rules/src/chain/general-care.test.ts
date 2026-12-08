@@ -74,6 +74,11 @@ describe("the General care route (CH2)", () => {
     expect(await run({ employer: "" })).toMatchObject({ bucket: "rejected" });
     for (const title of ["Senior Healthcare Assistant", "Social Care Worker", "Support Worker"]) expect(await run({ title }), title).toMatchObject(REFUSED_6);
   });
+  it("reads the advertiser's description (about): a recruitment firm or a household there is refused; a care company passes", async () => {
+    expect(await run({ about: "We are a healthcare recruitment company placing staff with clients." })).toMatchObject(REFUSED_6);
+    expect(await run({ about: "We are looking for a carer for our elderly mother." })).toMatchObject(REFUSED_6);
+    expect(await run({ about: "A family-run nursing home caring for 60 residents." })).toMatchObject(PASS);
+  });
   it("leaves a low-confidence 6145 to the admin queue stage, and the chef quota does not touch care", async () => {
     const a = await assess(advert(), { ...data(), matcher: async () => ({ occupationCode: "6145", onCriticalSkillsList: "no", confidence: "low" }) });
     expect(a).toMatchObject({ stage: "5 unsure occupation (admin queue)", bucket: "queue" });
