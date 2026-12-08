@@ -10,7 +10,7 @@ describe("chefException: DETE's five named chef roles (CH1)", () => {
     expect(chefException("Commis Chef")).toEqual({ role: "commis chef", years: 2 });
   });
   it("names no role for titles DETE does not name", () => {
-    for (const t of ["Junior Sous Chef", "Chef", "Pastry Chef", "Kitchen Porter", "Cook", "Head of Kitchen Operations", "", "Software Engineer"]) expect(chefException(t), t).toBeNull();
+    for (const t of ["Junior Sous Chef", "Commis Waiter", "Commis", "Chef", "Pastry Chef", "Kitchen Porter", "Cook", "Head of Kitchen Operations", "", "Software Engineer"]) expect(chefException(t), t).toBeNull();
   });
   it("stays fast on hostile input", () => {
     const t = performance.now();

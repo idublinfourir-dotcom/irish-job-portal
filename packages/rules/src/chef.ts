@@ -9,7 +9,7 @@ export type ChefRole = { role: "executive, head or sous chef" | "chef de partie"
 const HEAD = /\b(executive|head|sous)\s+chef\b|\bchef\s+de\s+cuisine\b/i;
 const JUNIOR = /\bjunior\s+sous\b/i;
 const PARTIE = /\bchef\s+de\s+partie\b|\bcdp\b/i;
-const COMMIS = /\bcommis\b/i;
+const COMMIS = /\bcommis\s+chef\b|\bchef\s+commis\b/i; // "Commis Waiter" is front of house
 
 /** The DETE exception role a chef job title names, with the years of experience it needs, or null when the title names none of the five. */
 export function chefException(title: string): ChefRole | null {
