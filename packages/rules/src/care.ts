@@ -4,9 +4,9 @@
 // step16/build/ch2/dete-care-check.md in the planning folder.
 
 // Only the roles DETE names. The matcher also codes a plain "support worker" and a "social care worker" 6145, but DETE lists both as exceptions inside 3239,
-// and a senior care worker is 6146 (Ineligible): those titles stay refused. ponytail: a title test; a 6145 role DETE names under another word stays refused.
+// and a senior care worker is 6146 (Ineligible): those titles stay refused, as do children's residential and special care roles (social care work). ponytail: a title test; a 6145 role DETE names under another word stays refused.
 const ROLE = /\b(health\s*care\s+assistants?|care\s+assistants?|care\s+workers?|carers?|home\s+(care|support)\b)/i;
-const NOT_ROLE = /\b(senior|supervisor[ys]?|supervisory|social|managers?|team\s+lead(er)?s?|co-?ordinators?|nurses?|directors?)\b/i;
+const NOT_ROLE = /\b(senior|supervisor[ys]?|supervisory|social|managers?|team\s+lead(er)?s?|co-?ordinators?|nurses?|directors?|child(ren)?|special\s+care)\b/i;
 
 /** Does this job title name a care role DETE puts at the lower General minimum? */
 export function careRole(title: string): boolean {

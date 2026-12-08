@@ -29,7 +29,7 @@ describe("careRole: the roles DETE names for 6145", () => {
   });
   it("refuses senior and supervising roles (6146 is Ineligible), social care and plain support workers (3239 in DETE's list), nurses and managers", () => {
     for (const t of ["Senior Healthcare Assistant", "Healthcare Assistant Supervisor", "Social Care Worker", "Social/Residential Care Worker", "Assistant Social Care Worker",
-      "Support Worker", "Night Support Worker", "Care and Support Worker", "Nurse / Healthcare Assistant", "Care Manager", "Home Care Co-ordinator", "Team Leader Care Worker", "", "Chef"])
+      "Support Worker", "Night Support Worker", "Care and Support Worker", "Nurse / Healthcare Assistant", "Care Manager", "Home Care Co-ordinator", "Team Leader Care Worker", "Residential Child Care Worker", "Special Care Worker", "", "Chef"])
       expect(careRole(t), t).toBe(false);
   });
 });
