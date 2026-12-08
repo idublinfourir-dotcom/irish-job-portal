@@ -47,11 +47,11 @@ const CNC_CODES = new Set(["8111", "8112", "8114", "8115", "8116", "8117", "8118
 const NAMED: [string, RegExp, string, "standard" | "lower"][] = [
   ["5319", /\bplastic\s+lining\s+technicians?\b/, "plastic lining technician", "standard"],
   ["5319", /\bsteel ?fixers?\b/, "steel fixer", "standard"],
-  ["5319", /\bfenc(ing|e)\s+(operators?|erectors?)\b/, "fencing operator or erector", "standard"],
+  ["5319", /\bfenc(ing|e)\s+(operat(or|ive)s?|erectors?)\b/, "fencing operator or erector", "standard"],
   ["5319", /\bcurtain[- ]?wallers?\b/, "curtain waller", "standard"],
   ["5433", /\b(fish\s+)?filleters?\b/, "fish filleter", "standard"],
   ["9119", /\bhorticultur(e|al)\s+(workers?|operatives?)\b/, "horticulture worker", "lower"],
-  ["8229", /\bconcrete\s+pump\s+operators?\b/, "concrete pump operator", "standard"],
+  ["8229", /\bconcrete\s+pump\s+operat(or|ive)s?\b/, "concrete pump operator", "standard"],
 ];
 
 /** The DETE exception a job falls under, with the worker-side conditions, or null when the advert does not show one. `code` is the matcher's four-digit code. */

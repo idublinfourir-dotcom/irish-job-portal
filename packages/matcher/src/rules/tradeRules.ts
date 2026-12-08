@@ -24,10 +24,10 @@ export const TRADE_RULES: readonly TitleRule[] = [
   rule(NOT_WORKER + String.raw`(?=.*\b(bus|minibus|coach)\W+dri[vb]ers?\b)`, "8213"),
   rule(NOT_WORKER + String.raw`(?=.*\b(dairy|pig)\s+(farm\s+)?assis\w*)`, "9111"),
   rule(String.raw`\bmeat\s+process(ing|or)\s+operat(ive|or)s?\b|\b(de ?)?boners?\b|\bseafood\s+(process(ing|or)\s+)?operat(ive|or)s?\b`, "8111"),
-  rule(String.raw`\bsteel ?fixers?\b|\bcurtain[- ]?wallers?\b|\bfenc(ing|e)\s+(operators?|erectors?)\b|\bplastic\s+lining\s+technicians?\b`, "5319"),
+  rule(String.raw`\bsteel ?fixers?\b|\bcurtain[- ]?wallers?\b|\bfenc(ing|e)\s+(operat(or|ive)s?|erectors?)\b|\bplastic\s+lining\s+technicians?\b`, "5319"),
   rule(String.raw`\b(fish\s+)?filleters?\b`, "5433"),
   rule(String.raw`\bhorticultur(e|al)\s+(workers?|operatives?)\b`, "9119"),
-  rule(String.raw`\bconcrete\s+pump\s+operators?\b`, "8229"),
+  rule(String.raw`\bconcrete\s+pump\s+operat(or|ive)s?\b`, "8229"),
   rule(NOT_WORKER + String.raw`(?!.*\b(machinists?|setters?|programmers?|toolmakers?)\b)(?=.*\b(cnc|computer numerical control(led)?)\b)(?=.*\boperat(or|ive)s?\b)`, "8125"),
 ];
 

@@ -82,7 +82,8 @@ describe("generalException: the rest are by title (CH2)", () => {
     expect(names("8113", "CNC Operator")).toBeNull(); // 8113 is not on the list
     expect(names("8125", "CNC Machinist")).toBeNull();
     expect(names("8125", "CNC Setter Operator")).toBeNull();
-    expect(names("8229", "Concrete Pump Operative")).toBeNull();
+    expect(names("8229", "Concrete Pump Operative")).toBe("concrete pump operator"); // an operative is the operator DETE names
+    expect(names("5319", "Fencing Operative")).toBe("fencing operator or erector");
     expect(names("5434", "Head Chef")).toBeNull(); // chefs are chefException
     expect(names("6142", "Paramedic")).toBeNull();
     expect(names("", "")).toBeNull();

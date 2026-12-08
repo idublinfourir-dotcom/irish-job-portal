@@ -67,7 +67,7 @@ describe("CH2: the trade title rules and generalException agree", () => {
     expect(onCriticalSkillsList).toBe("no");
     expect(generalException(occupationCode, title, LICENCE), `${title} coded ${occupationCode}`).not.toBeNull();
   });
-  it.each(["HGV Mechanic", "Delivery Driver", "Concrete Pump Operative", "Fencing Operative", "CNC Machinist", "Butcher"])("%s is not an exception", async (title) => {
+  it.each(["HGV Mechanic", "Delivery Driver", "CNC Machinist", "Butcher"])("%s is not an exception", async (title) => {
     const { occupationCode } = await rulesMatcher(title, "");
     expect(generalException(occupationCode, title, LICENCE)).toBeNull();
   });

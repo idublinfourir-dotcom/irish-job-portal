@@ -464,7 +464,7 @@ describe("CH2 trade rules: DETE's named exceptions get their Ineligible code", (
 
   it.each([
     "HGV Mechanic", "HGV Technician", "Heavy Goods Vehicle (HGV) Mechanics", "HGV Driver Trainer", "HGV Fleet Manager", "Delivery Driver", "Crane Driver", "Tractor Driver", "Business Driver Analyst",
-    "Bus Mechanic", "School Bus Supervisor", "Dairy Assistant Manager", "Assistant Farm Manager", "Farm Worker", "Pig Farm Section Manager", "Concrete Finisher", "Concrete Pump Operative", "Fencing Operative", "Butcher",
+    "Bus Mechanic", "School Bus Supervisor", "Dairy Assistant Manager", "Assistant Farm Manager", "Farm Worker", "Pig Farm Section Manager", "Concrete Finisher", "Butcher",
     "CNC Machinist", "CNC Machinist / Operator", "CNC Setter Operator", "CNC Programmer", "CNC Engineer", "Organic horticulturist worker", "Seasonal Fruit Farm Operatives",
   ])("%s is not taken by a trade rule", (title) => {
     expect(occupation(title, "").occupationCode).not.toMatch(/^(8211|8213|9111|8111|5319|5433|9119|8229|8125)$/);
@@ -484,5 +484,11 @@ describe("CH2 trade rules: DETE's named exceptions get their Ineligible code", (
       expect(performance.now() - t0, t.slice(0, 12)).toBeLessThan(HOSTILE_BUDGET_MS);
     }
     expect(occupation("ＨＧＶ Ｄｒｉｖｅｒ", "").occupationCode).toBe("none");
+  });
+});
+
+describe("CH2 operative titles", () => {
+  it.each([["Concrete Pump Operative", "8229"], ["Fencing Operative", "5319"]])("%s is coded %s", (title, code) => {
+    expect(occupation(title, "").occupationCode).toBe(code);
   });
 });
