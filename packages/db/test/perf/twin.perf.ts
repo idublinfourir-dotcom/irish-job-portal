@@ -77,7 +77,7 @@ it("(a) 500 fetcher inserts: what the twin trigger adds stays within its budget"
   const [onAds, offAds] = [await spare(0), await spare(ROWS)]; // fresh rows for each run: a rolled-back run leaves dead index entries the next would pay for
   // one company in ten has an employer job with the same title words, the other nine do not (the common case: the lookup finds nothing)
   const orgs = (await db.query("postgres", "select id::text from organisation where slug like 'twin-perf-%' order by id")).rows.map((r) => r.id as string);
-  const stmts = (ads: string[]) => ads.map((a, i) => ({ text: INSERT_JOB, values: [orgs[i % 500], board, a, i % 10 === 0 ? "Employer Role 3" : `New Role ${i}`, "x", "Dublin", "IT", "2134", "critical_skills_eligible", 50000, 60000, "stated_pay", "live", "text", `https://jobs.example.test/n${a}`] }));
+  const stmts = (ads: string[]) => ads.map((a, i) => ({ text: INSERT_JOB, values: [orgs[i % 500], board, a, i % 10 === 0 ? "Employer Role 3" : `New Role ${i}`, "x", "Dublin", "IT", "2134", "critical_skills_eligible", 50000, 60000, "stated_pay", "live", "text", `https://jobs.example.test/n${a}`, "critical_skills"] }));
   const on = await measure(false, stmts(onAds)), off = await measure(true, stmts(offAds));
   console.log("inserts on", on, "off", off, "per row", (on.pages - off.pages) / (ROWS - 20), (on.ms - off.ms) / (ROWS - 20));
   expect((on.pages - off.pages) / (ROWS - 20)).toBeLessThanOrEqual(TWIN_EXTRA_PAGES_PER_INSERT);
@@ -103,7 +103,7 @@ it("(c) an employer job going live among 3 same-title fetched jobs (one by its l
     await c.query("begin");
     const ads = await spare(2 * ROWS);
     const twins: string[] = [];
-    for (const a of ads.slice(0, 3)) twins.push((await c.query(INSERT_JOB, [org, board, a, "Brand New Role", "x", "Dublin", "IT", "2134", "critical_skills_eligible", 50000, 60000, "stated_pay", "live", "t", "https://jobs.example.test/t" + a])).rows[0].id);
+    for (const a of ads.slice(0, 3)) twins.push((await c.query(INSERT_JOB, [org, board, a, "Brand New Role", "x", "Dublin", "IT", "2134", "critical_skills_eligible", 50000, 60000, "stated_pay", "live", "t", "https://jobs.example.test/t" + a, "critical_skills"])).rows[0].id);
     await c.query("insert into candidate_user(id, name, email, email_verified, created_at, updated_at) select 'twp-' || g, 'Fake', 'twp-' || g || '@example.test', true, now(), now() from generate_series(1, 30) g");
     await c.query("insert into saved_job(candidate_user_id, job_id) select 'twp-' || g, ($1::bigint[])[1 + g % 3] from generate_series(1, 30) g", [twins]);
     const src = (await c.query("select id from job_source where kind = 'portal' and board = 'employer'")).rows[0].id;

@@ -64,7 +64,7 @@ async function measure(off: boolean, all: { text: string; values: unknown[] }[])
 const spare = async (src: string, offset: number) =>
   (await db.query("postgres", "select id::text from fetched_advert where job_source_id = $1 and id not in (select fetched_advert_id from job where fetched_advert_id is not null) order by id offset $2 limit $3", [src, offset, ROWS])).rows.map((r) => r.id as string);
 const inserts = (src: string, prefix: string, other: string, ads: string[]) =>
-  ads.map((a, i) => ({ text: INSERT_JOB, values: [orgs[i % 500], src, a, i % 10 === 0 ? `${other} Role 3` : `${prefix} New ${i}`, "x", "Dublin", "IT", "2134", "critical_skills_eligible", 50000, 60000, "stated_pay", "live", "text", `https://jobs.example.test/n${a}`] }));
+  ads.map((a, i) => ({ text: INSERT_JOB, values: [orgs[i % 500], src, a, i % 10 === 0 ? `${other} Role 3` : `${prefix} New ${i}`, "x", "Dublin", "IT", "2134", "critical_skills_eligible", 50000, 60000, "stated_pay", "live", "text", `https://jobs.example.test/n${a}`, "critical_skills"] }));
 
 async function check(name: string, src: string, prefix: string, other: string) {
   const on = await measure(false, inserts(src, prefix, other, await spare(src, 0)));

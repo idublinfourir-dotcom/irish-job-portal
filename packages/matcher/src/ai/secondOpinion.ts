@@ -1,7 +1,7 @@
 import { PASS_ROUTE, type Assessment, type AdvertInput } from "@portal/rules";
 import type { BatchResult } from "./batch";
 
-/** Buckets the site shows with the Critical Skills badge (PASS_ROUTE). */
+/** Buckets the site shows with a badge (PASS_ROUTE). The fetcher sends only Critical Skills ones here; a General chef pass (CH1) is not asked. */
 export const SHOWN: ReadonlySet<Assessment["bucket"]> = new Set(Object.keys(PASS_ROUTE) as Assessment["bucket"][]);
 
 /**
