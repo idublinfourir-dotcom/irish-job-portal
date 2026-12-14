@@ -22,8 +22,8 @@
     "check": "npm run typecheck && npm run lint && npm run lint:api && npm run test && npm run build && npm run test:size"
   },
   "devDependencies": {
-    "@redocly/cli": "2.87.0",
-    "@types/node": "24.19.4",
+    "@redocly/cli": "2.90.0",
+    "@types/node": "24.19.5",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
     "typescript": "5.9.3",
