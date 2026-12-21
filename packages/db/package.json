@@ -27,10 +27,10 @@
   "dependencies": {
     "@portal/matcher": "*",
     "@portal/rules": "*",
-    "@vercel/functions": "3.12.1",
+    "@vercel/functions": "3.13.0",
     "aws4fetch": "1.0.20",
-    "better-auth": "1.7.29",
-    "botid": "1.5.14",
+    "better-auth": "1.7.30",
+    "botid": "1.5.16",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",
     "sharp": "0.35.6"

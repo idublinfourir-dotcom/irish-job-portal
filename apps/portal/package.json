@@ -15,14 +15,14 @@
     "@portal/matcher": "*",
     "@portal/rules": "*",
     "@sentry/nextjs": "11.14.0",
-    "botid": "1.5.14",
+    "botid": "1.5.16",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "tailwindcss": "4.3.5"
   }
